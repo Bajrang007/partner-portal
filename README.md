@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # Project Health — hospital partner portal
 
 Standalone, frontend-only hospital workspace based on **Patient Appointments and Digital Medical History.docx**. No PawPath application files or services are used.
@@ -66,3 +67,6 @@ A future backend must enforce transitions and calculate authoritative totals; it
 Run `node --test tests/service.test.cjs` with Node 24 or compatible. Browser workflow checks were run in headless Chrome at desktop, mobile and short-height sizes, using isolated fictional data. The UI was checked for arrival/completion, cash/void history, PDF persistence and withdrawal, schedule protections, reports, settings, support, consent preview, menu scrolling and horizontal overflow.
 
 The completeness review passed **9 service tests, 15 additional browser checks, and 16 original browser workflow checks**. Run `node tests/browser-review.cjs` with Playwright available to reproduce the additional review. Tests use fictional data in an isolated browser context and do not alter the user's open browser data.
+=======
+# partner-portal
+>>>>>>> 48102a3818228a32ae325aac348bb4281c7eec80
