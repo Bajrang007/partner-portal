@@ -1,12 +1,14 @@
-/* The host supplies staff permissions. Here the entry flow uses fictional accounts. */
+/* Local account preview. Production authentication and approvals belong to the shared backend. */
 window.createStaffAccess = function ({ api, enter, end }) {
   const page = document.querySelector("#staffAccess");
   const shell = document.querySelector(".shell");
-  let lockedId = null;
-  let mode = "login";
-  let idleTimer;
-  const idleLimit = 15 * 60 * 1000;
-  const warningTime = 60 * 1000;
+  const $ = (selector) => page.querySelector(selector);
+  const sessionKey = "project-health-staff-session";
+  let lockedId = null,
+    mode = "login",
+    step = 0,
+    busy = false,
+    idleTimer;
   const idleNotice = document.createElement("dialog");
   idleNotice.className = "action-dialog";
   idleNotice.setAttribute("aria-labelledby", "lockWarning");
@@ -14,12 +16,12 @@ window.createStaffAccess = function ({ api, enter, end }) {
     '<div class="dialog-content"><h2 id="lockWarning">Still using this computer?</h2><p>Your workspace will lock in one minute. Save any open changes.</p></div><div class="dialog-actions"><button class="button primary">Keep working</button></div>';
   document.body.append(idleNotice);
   function resetIdle() {
-    if (page.hidden === false || idleNotice.open) return;
+    if (!page.hidden || idleNotice.open) return;
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => {
       idleNotice.showModal();
-      idleTimer = setTimeout(() => leave(true), warningTime);
-    }, idleLimit - warningTime);
+      idleTimer = setTimeout(() => leave(true), 60000);
+    }, 14 * 60000);
   }
   idleNotice.querySelector("button").onclick = () => {
     idleNotice.close();
@@ -31,50 +33,74 @@ window.createStaffAccess = function ({ api, enter, end }) {
   });
   for (const type of ["pointerdown", "keydown", "input"])
     document.addEventListener(type, resetIdle, true);
-
-  const sessionKey = "project-health-staff-session";
-
   function store(value) {
     try {
-      if (value) sessionStorage.setItem(sessionKey, value);
+      if (value) sessionStorage.setItem(sessionKey, JSON.stringify(value));
       else sessionStorage.removeItem(sessionKey);
-    } catch {
-      /* This tab still works when session storage is unavailable. */
-    }
+    } catch {}
   }
-
+  function remember(member, locked = false) {
+    store({ key: api.workspaceKey(), id: member.id, locked });
+  }
   function show(next = "login") {
     mode = next;
     shell.hidden = true;
     page.hidden = false;
-    page.querySelector("h1").textContent =
-      next === "forgot"
-        ? "Recover access"
-        : lockedId
-          ? "Unlock workspace"
-          : "Staff sign in";
-    page.querySelector("#loginFields").hidden = next !== "login";
-    page.querySelector("#staffPassword").required = next === "login";
-    page.querySelector("#accountHelp").hidden = next !== "login";
-    page.querySelector("#returnLogin").hidden = next === "login";
-    page.querySelector("#loginSubmit").textContent =
+    $("#signInTitle").textContent = {
+      login: lockedId ? "Unlock workspace" : "Staff sign in",
+      forgot: "Recover access",
+      register: "Become a partner",
+      pending: "Partnership approval",
+      password: "Set your own password",
+    }[next];
+    $("#accessIntro").textContent = {
+      login: "Use the login ID created by your hospital.",
+      forgot: "Enter your login ID or work email.",
+      register:
+        "Start with your hospital, then create your administrator account.",
+      pending: "Your application is waiting for review.",
+      password: "One last step to get started.",
+    }[next];
+    $("#signInForm").hidden = !["login", "forgot"].includes(next);
+    $("#partnerForm").hidden = next !== "register";
+    $("#pendingPartner").hidden = next !== "pending";
+    $("#passwordChangeForm").hidden = next !== "password";
+    $("#loginFields").hidden = next !== "login";
+    $("#staffPassword").required = next === "login";
+    $("#accountHelp").hidden = next !== "login" || !!lockedId;
+    $("#useDifferentAccount").hidden = !lockedId || next !== "login";
+    $("#joinPartner").hidden = next !== "login" || !!lockedId;
+    $("#sampleAccounts").hidden = next !== "login" || !!lockedId;
+    $("#accessBack").hidden = next === "login";
+    const backLabel =
+      next === "register" && step === 1
+        ? "Back to hospital details"
+        : "Back to sign in";
+    $("#accessBack").setAttribute("aria-label", backLabel);
+    $("#accessBack").title = backLabel;
+    $("#loginSubmit").textContent =
       next === "forgot"
         ? "Preview recovery request"
         : lockedId
           ? "Unlock workspace"
           : "Sign in";
-    page.querySelector("#loginMessage").textContent = "";
-    document.querySelector("#sampleAccounts").hidden =
-      Boolean(lockedId) || next !== "login";
-    document.querySelector("#useDifferentAccount").hidden = !lockedId;
-    const list = page.querySelector("#sampleList");
-    list.replaceChildren();
-    api
-      .accounts()
-      .filter(
-        (m) => ["u1", "u2"].includes(m.id) && m.status.startsWith("Active"),
-      )
-      .forEach((member) => {
+    $("#staffEmail").readOnly = !!lockedId;
+    $("#staffPassword").value = "";
+    $("#staffPassword").type = "password";
+    $("#showPassword").textContent = "Show";
+    $("#showPassword").setAttribute("aria-label", "Show password");
+    for (const id of [
+      "loginMessage",
+      "partnerError",
+      "approvalError",
+      "passwordChangeError",
+    ])
+      $("#" + id).textContent = "";
+    document.title = $("#signInTitle").textContent + " · Project Health";
+    if (next === "login") {
+      const list = $("#sampleList");
+      list.replaceChildren();
+      for (const member of api.demoAccounts()) {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "sample-button";
@@ -85,104 +111,223 @@ window.createStaffAccess = function ({ api, enter, end }) {
         role.textContent = member.role;
         button.append(name, role);
         list.append(button);
-      });
-    page.querySelector("#staffEmail").readOnly = Boolean(lockedId);
-    page.querySelector("#staffPassword").value = "";
-    page.querySelector("#staffPassword").type = "password";
-    page.querySelector("#sampleHint").textContent = lockedId
-      ? "Sample password: Demo123!"
-      : "Use fictional account details only.";
-    page.querySelector("#showPassword").textContent = "Show";
-    document.title = "Staff access · Project Health";
+      }
+    }
   }
-
+  function registrationStep(next) {
+    step = next;
+    for (const [index, id] of [
+      "hospitalFields",
+      "administratorFields",
+    ].entries()) {
+      $("#" + id).hidden = index !== step;
+      $("#" + id).disabled = index !== step;
+    }
+    page.querySelectorAll("[data-step-label]").forEach((el) => {
+      el.classList.toggle("active", Number(el.dataset.stepLabel) === step);
+      if (Number(el.dataset.stepLabel) === step)
+        el.setAttribute("aria-current", "step");
+      else el.removeAttribute("aria-current");
+    });
+    show("register");
+    $("#partnerSubmit").textContent =
+      step === 0 ? "Continue →" : "Create administrator account";
+    $(
+      step === 0 ? "#hospitalFields input" : "#administratorFields input",
+    ).focus();
+  }
   async function start(member) {
     if (!member || !member.status.startsWith("Active")) return false;
     lockedId = null;
+    if (member.mustChangePassword) {
+      store(null);
+      $("#passwordChangeForm").reset();
+      show("password");
+      return true;
+    }
     await enter(member);
-    page.querySelector("#staffPassword").value = "";
-    store(member.id);
+    remember(member);
     page.hidden = true;
     shell.hidden = false;
     resetIdle();
     document.querySelector("#main").focus({ preventScroll: true });
     return true;
   }
-
   async function restore() {
-    let id;
     try {
-      id = sessionStorage.getItem(sessionKey);
-    } catch {}
-    if (id && id.startsWith("locked/")) {
-      const member = api.accounts().find((m) => m.id === id.slice(7));
-      if (member) {
-        lockedId = member.id;
-        page.querySelector("#staffEmail").value = member.email;
+      const raw = sessionStorage.getItem(sessionKey);
+      if (raw) {
+        const saved = raw.startsWith("{")
+          ? JSON.parse(raw)
+          : {
+              id: raw.replace("locked/", ""),
+              locked: raw.startsWith("locked/"),
+            };
+        const member = api.restoreWorkspace(saved.key, saved.id);
+        if (saved.locked) {
+          lockedId = member.id;
+          $("#staffEmail").value = member.loginId || member.email;
+          api.clearStaff();
+        } else if (await start(member)) return;
       }
-    } else if (await start(api.accounts().find((m) => m.id === id))) return;
+    } catch {
+      store(null);
+    }
     show();
   }
-
   function leave(lock) {
     clearTimeout(idleTimer);
     const member = api.operator();
+    if (lock && member) remember(member, true);
+    else store(null);
     end();
-    lockedId = lock ? member.id : null;
-    store(lock ? "locked/" + member.id : "");
-    page.querySelector("#staffEmail").value = lock ? member.email : "";
+    lockedId = lock && member ? member.id : null;
+    $("#staffEmail").value = lockedId ? member.loginId || member.email : "";
+    $("#partnerForm").reset();
+    $("#passwordChangeForm").reset();
     show();
-    page.querySelector(lock ? "#staffPassword" : "#staffEmail").focus();
+    $(lockedId ? "#staffPassword" : "#staffEmail").focus();
   }
-
-  page.addEventListener("click", (e) => {
+  async function perform(button, message, fn) {
+    if (busy) return;
+    busy = true;
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = "Please wait…";
+    $("#accessBack").disabled = true;
+    message.textContent = "";
+    try {
+      await fn();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      busy = false;
+      button.disabled = false;
+      button.textContent = label;
+      $("#accessBack").disabled = false;
+    }
+  }
+  const discard = document.createElement("dialog");
+  discard.className = "action-dialog";
+  discard.setAttribute("aria-labelledby", "discardRegistration");
+  discard.innerHTML =
+    '<div class="dialog-content"><h2 id="discardRegistration">Leave registration?</h2><p>Your hospital details have not been saved.</p></div><div class="dialog-actions"><button class="button" data-stay>Keep editing</button><button class="button primary" data-discard>Discard changes</button></div>';
+  document.body.append(discard);
+  discard.querySelector("[data-stay]").onclick = () => discard.close();
+  discard.querySelector("[data-discard]").onclick = () => {
+    discard.close();
+    $("#partnerForm").reset();
+    $("#partnerForm").removeAttribute("data-dirty");
+    show();
+    $("#staffEmail").focus();
+  };
+  page.addEventListener("click", async (e) => {
     const button = e.target.closest("button");
-    if (!button) return;
+    if (!button || busy) return;
     if (button.dataset.sample) {
-      const member = api.accounts().find((m) => m.id === button.dataset.sample);
-      if (!member || !member.status.startsWith("Active")) {
-        page.querySelector("#loginMessage").textContent =
-          "This account is inactive. Choose another sample account.";
-        return;
-      }
-      page.querySelector("#staffEmail").value = member.email;
-      page.querySelector("#staffPassword").value = "Demo123!";
-      page.querySelector("#loginMessage").textContent = "";
-      page.querySelector("#loginSubmit").focus();
+      const member = api
+        .demoAccounts()
+        .find((m) => m.id === button.dataset.sample);
+      if (!member) return;
+      $("#staffEmail").value = member.email;
+      $("#staffPassword").value = "Demo123!";
+      $("#loginMessage").textContent = "";
+      $("#loginSubmit").focus();
     }
     if (button.id === "accountHelp") show("forgot");
-    if (button.id === "returnLogin") show();
+    if (button.id === "becomePartner") registrationStep(0);
+    if (button.id === "accessBack") {
+      if (mode === "register" && step === 1) {
+        registrationStep(0);
+        return;
+      }
+      if (
+        mode === "register" &&
+        [...$("#partnerForm").elements].some((el) => el.name && el.value)
+      ) {
+        discard.showModal();
+        return;
+      }
+      api.clearStaff();
+      store(null);
+      lockedId = null;
+      $("#passwordChangeForm").reset();
+      show();
+      $("#staffEmail").focus();
+    }
     if (button.id === "useDifferentAccount") {
       lockedId = null;
-      store("");
-      page.querySelector("#staffEmail").value = "";
+      store(null);
+      $("#staffEmail").value = "";
       show();
     }
     if (button.id === "showPassword") {
-      const field = page.querySelector("#staffPassword");
+      const field = $("#staffPassword");
       field.type = field.type === "password" ? "text" : "password";
       button.textContent = field.type === "password" ? "Show" : "Hide";
+      button.setAttribute("aria-label", button.textContent + " password");
     }
+    if (button.id === "previewApproval")
+      await perform(button, $("#approvalError"), async () =>
+        start(await api.previewApproval()),
+      );
   });
-  page.querySelector("form").addEventListener("submit", async (e) => {
+  $("#signInForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const message = page.querySelector("#loginMessage");
     if (mode === "forgot") {
-      message.textContent =
-        "Recovery request previewed. No email was sent. Use a sample account to continue.";
+      $("#loginMessage").textContent =
+        "Recovery request previewed only. No email was sent. Password recovery will connect to the shared backend.";
       return;
     }
-    const email = page.querySelector("#staffEmail").value.trim().toLowerCase();
-    const member = api.accounts().find((m) => m.email.toLowerCase() === email);
-    if (
-      !member ||
-      (lockedId && member.id !== lockedId) ||
-      page.querySelector("#staffPassword").value !== "Demo123!" ||
-      !(await start(member))
-    ) {
-      message.textContent =
-        "Check the demo email and password, or choose a sample account below.";
+    await perform($("#loginSubmit"), $("#loginMessage"), async () => {
+      const result = await api.signIn(
+        $("#staffEmail").value,
+        $("#staffPassword").value,
+      );
+      if (result.pending) {
+        show("pending");
+        return;
+      }
+      if (lockedId && result.member.id !== lockedId)
+        throw Error("Use the account that locked this workspace.");
+      await start(result.member);
+    });
+  });
+  $("#partnerForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (step === 0) {
+      const digits = $("#partnerForm [name=phone]").value.replace(/\D/g, "");
+      if (digits.length < 10 || digits.length > 15) {
+        $("#partnerError").textContent =
+          "Enter a contact number with 10–15 digits.";
+        return;
+      }
+      registrationStep(1);
+      return;
     }
+    await perform($("#partnerSubmit"), $("#partnerError"), async () => {
+      $("#hospitalFields").disabled = false;
+      const payload = Object.fromEntries(new FormData(e.target));
+      $("#hospitalFields").disabled = true;
+      const result = await api.registerHospital(payload);
+      $("#staffEmail").value = result.loginId;
+      e.target.reset();
+      e.target.removeAttribute("data-dirty");
+      show("pending");
+    });
+  });
+  $("#passwordChangeForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    await perform(e.submitter, $("#passwordChangeError"), async () => {
+      const member = await api.changeInitialPassword(
+        fd.get("password"),
+        fd.get("confirmPassword"),
+      );
+      e.target.reset();
+      e.target.removeAttribute("data-dirty");
+      await start(member);
+    });
   });
   return { restore, leave };
 };

@@ -73,23 +73,35 @@ window.createWorkspaceTools = function (ctx) {
       id: e.id || `audit-${i}-${e.at}`,
       resource: e.resource || "Hospital workspace",
       category: e.category || "schedule",
+      kind: /^(Settlement simulation|Earlier preview transfer)/.test(
+        e.label || "",
+      )
+        ? "settlement"
+        : e.kind,
       result: e.result || "Saved locally",
     }));
     const transfers = S.data.settlements.map((s) => ({
       id: `settlement-${s.id}-${s.status}`,
-      at: s.at,
+      at: s.confirmedAt || s.at,
       actor: "Platform · sample data",
       label:
         s.status === "completed"
           ? "Sample transfer confirmed"
-          : "Sample transfer processing",
+          : s.status === "failed"
+            ? "Sample transfer failed"
+            : "Sample transfer processing",
       resource: s.id,
       category: "payments",
       kind: "settlement",
       result: "Sample record",
     }));
     return [...visits, ...audit, ...transfers]
-      .filter((e) => manager() || !["settings", "staff"].includes(e.category))
+      .filter(
+        (e) =>
+          manager() ||
+          (e.kind !== "settlement" &&
+            !["settings", "staff"].includes(e.category)),
+      )
       .sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
   }
   function unread() {
@@ -105,7 +117,10 @@ window.createWorkspaceTools = function (ctx) {
     return [
       ...S.data.appointments.map((a) => a.date),
       ...S.data.appointments.flatMap((a) => a.payments.map((p) => dayOf(p.at))),
-      ...S.data.settlements.map((s) => dayOf(s.at)),
+      ...S.data.settlements.map((s) => dayOf(s.confirmedAt || s.at)),
+      ...(S.data.settlementEvents || []).map((e) =>
+        dayOf(e.confirmedAt || e.initiatedAt),
+      ),
     ].sort();
   }
   function inRange(date, key) {
@@ -195,11 +210,15 @@ window.createWorkspaceTools = function (ctx) {
       cash = paid
         .filter((p) => p.kind === "cash")
         .reduce((n, p) => n + p.amount, 0),
-      transferred = S.data.settlements
+      transferred = api
+        .getSettlements()
+        .flatMap((b) => b.events)
         .filter(
-          (s) => s.status === "completed" && inRange(dayOf(s.at), "overview"),
+          (e) =>
+            e.status === "completed" &&
+            inRange(dayOf(e.confirmedAt || e.initiatedAt), "overview"),
         )
-        .reduce((n, s) => n + s.amount, 0);
+        .reduce((n, e) => n + e.amount / 100, 0);
     const groups = S.data.providers
       .map((d) => ({
         doctor: d,
@@ -278,49 +297,32 @@ window.createWorkspaceTools = function (ctx) {
           )) + footer
     );
   }
+  function collectionMarkup() {
+    return `<div class="filters report-filters"><label class="search">${icon("search")}<span class="sr-only">Search transactions</span><input id="ledgerSearch" type="search" value="${esc(R.ledgerSearch)}" placeholder="Transaction, appointment or patient reference"></label><label><span class="sr-only">Payment result</span><select id="ledgerKind">${[
+      ["all", "All payment results"],
+      ["online", "Paid online"],
+      ["cash", "Paid cash"],
+      ["failed", "Failed attempt"],
+      ["voided", "Voided cash entry"],
+    ]
+      .map(
+        ([k, v]) =>
+          `<option value="${k}" ${R.ledgerKind === k ? "selected" : ""}>${v}</option>`,
+      )
+      .join(
+        "",
+      )}</select></label><button class="button" data-extra="export-ledger">Export filtered CSV</button></div><section class="card" id="ledgerResults" aria-live="polite">${ledgerResults()}</section>`;
+  }
+  const payments = window.createPaymentsViews({
+    ...ctx,
+    rangeForm,
+    rangeLabel,
+    inRange,
+    collectionMarkup,
+    csv,
+  });
   function renderPayments() {
-    const valid = receipts("payments"),
-      online = valid
-        .filter((p) => p.kind === "online")
-        .reduce((n, p) => n + p.amount, 0),
-      cash = valid
-        .filter((p) => p.kind === "cash")
-        .reduce((n, p) => n + p.amount, 0),
-      allOnline = ledger()
-        .filter((p) => p.kind === "online" && !p.voided)
-        .reduce((n, p) => n + p.amount, 0),
-      settled = S.data.settlements
-        .filter((s) => s.status === "completed")
-        .reduce((n, s) => n + s.amount, 0),
-      transfers = S.data.settlements.filter((s) =>
-        inRange(dayOf(s.at), "payments"),
-      );
-    return (
-      heading(
-        "COLLECTIONS & TRANSFERS",
-        "Payments & settlements",
-        "Search receipts, inspect a transfer, and understand what each total includes.",
-      ) +
-      rangeForm("payments") +
-      `<p class="report-caption">${rangeLabel("payments")} · Receipt and transfer dates in IST</p><div class="metrics">${metric("Online collected", money(online), "Receipts in this period", "wallet")}${metric("Cash collected", money(cash), "Receipts in this period", "wallet", "teal")}${metric("Total collected", money(online + cash), "Online + cash in this period", "chart", "purple")}${metric("Awaiting settlement", money(allOnline - settled), "All dates · includes processing", "clock", "amber")}</div><div class="tabs"><button class="tab ${S.paymentTab === "collections" ? "active" : ""}" data-payment-tab="collections" aria-pressed="${S.paymentTab === "collections"}">Collection history</button><button class="tab ${S.paymentTab === "settlements" ? "active" : ""}" data-payment-tab="settlements" aria-pressed="${S.paymentTab === "settlements"}">Online settlements</button></div>${
-        S.paymentTab === "collections"
-          ? `<div class="filters report-filters"><label class="search">${icon("search")}<span class="sr-only">Search transactions</span><input id="ledgerSearch" type="search" value="${esc(R.ledgerSearch)}" placeholder="Transaction, appointment or patient reference"></label><label><span class="sr-only">Payment result</span><select id="ledgerKind">${[
-              ["all", "All payment results"],
-              ["online", "Paid online"],
-              ["cash", "Paid cash"],
-              ["failed", "Failed attempt"],
-              ["voided", "Voided cash entry"],
-            ]
-              .map(
-                ([k, v]) =>
-                  `<option value="${k}" ${R.ledgerKind === k ? "selected" : ""}>${v}</option>`,
-              )
-              .join(
-                "",
-              )}</select></label><button class="button" data-extra="export-ledger">Export filtered CSV</button></div><section class="card" id="ledgerResults" aria-live="polite">${ledgerResults()}</section>`
-          : `${notice("Sample transfers only. Settlement frequency, fees, refunds and cut-offs remain team decisions. Cash never enters platform settlement totals.")}<div class="two-columns"><section class="card pad"><h2>All-date online balance</h2><div class="breakdown"><div><span>Confirmed online receipts</span><strong>${money(allOnline)}</strong></div><div><span>Confirmed transferred</span><strong>${money(settled)}</strong></div><div class="total"><span>Awaiting settlement</span><strong>${money(allOnline - settled)}</strong></div></div><p class="definition">This balance always includes all recorded dates. Processing transfers remain outstanding until completion. Examples assume no deductions.</p></section><section class="card"><div class="card-heading"><div><h2>Transfers dated in selected period</h2><p>${rangeLabel("payments")}</p></div></div>${transfers.map((s) => `<div class="settlement-row"><div><button class="text-button" data-extra="settlement" data-id="${s.id}">${s.id} · View breakdown</button><small>${timestamp(s.at)}</small><small>${s.paymentIds.length} online receipts</small></div><div class="settlement-right"><strong>${money(s.amount)}</strong>${badge(s.status === "completed" ? "online" : "pending", s.status === "completed" ? "Transfer completed" : "Processing")}</div></div>`).join("") || empty("No transfers in this period", "The all-date balance remains visible for context.")}</section></div>`
-      }<p class="definition">Refund and dispute handling is pending agreement. A failed attempt is not a collection; a cash correction is not a refund.</p>`
-    );
+    return payments.view();
   }
   function transactionModal(id) {
     if (!ctx.canFinance()) return;
@@ -329,23 +331,13 @@ window.createWorkspaceTools = function (ctx) {
     const s = S.data.settlements.find((s) => s.paymentIds.includes(id));
     actionModal(
       "Transaction details",
-      `<dl class="detail-grid two-detail"><div><dt>Reference</dt><dd>${esc(p.reference)}</dd></div><div><dt>Amount</dt><dd>${money(p.amount)}</dd></div><div><dt>Appointment</dt><dd>${p.appointment.reference}</dd></div><div><dt>Patient</dt><dd>${esc(p.appointment.patient)} · ${p.appointment.patientId}</dd></div><div><dt>Recorded at</dt><dd>${timestamp(p.at)}</dd></div><div><dt>Recorded by</dt><dd>${esc(p.actor)}</dd></div></dl>${notice(p.voided ? "Voided entry · not included in collections. Reason: " + esc(p.voidReason) : p.kind === "failed" ? "Failed online attempt · no money collected." : p.kind === "cash" ? "Cash received by the hospital. Not part of platform settlement." : s ? `Online payment confirmed. Transfer ${s.id}: ${s.status}.` : "Online payment confirmed. Not yet assigned to a sample transfer.")}<button type="button" class="button" data-extra="open-related" data-id="${p.appointment.id}">Open appointment</button>`,
+      `<dl class="detail-grid two-detail"><div><dt>Reference</dt><dd>${esc(p.reference)}</dd></div><div><dt>Amount</dt><dd>${money(p.amount)}</dd></div><div><dt>Appointment</dt><dd>${p.appointment.reference}</dd></div><div><dt>Patient</dt><dd>${esc(p.appointment.patient)} · ${p.appointment.patientId}</dd></div><div><dt>Recorded at</dt><dd>${timestamp(p.at)}</dd></div><div><dt>Recorded by</dt><dd>${esc(p.actor)}</dd></div></dl>${notice(p.voided ? "Voided entry · not included in collections. Reason: " + esc(p.voidReason) : p.kind === "failed" ? "Failed online attempt · no money collected." : p.kind === "cash" ? "Cash received by the hospital. A ₹20 platform fee is payable to Project Health for this paid appointment." : s ? `Online payment confirmed. Transfer ${s.id}: ${s.status}.` : "Online payment confirmed. The ₹20 platform fee is deducted before the net hospital settlement.")}<button type="button" class="button" data-extra="open-related" data-id="${p.appointment.id}">Open appointment</button>`,
       "",
       null,
     );
   }
   function settlementModal(id) {
-    if (!ctx.canFinance()) return;
-    const s = S.data.settlements.find((s) => s.id === id);
-    if (!s) return;
-    const receipts = ledger().filter((p) => s.paymentIds.includes(p.id)),
-      gross = receipts.reduce((n, p) => n + p.amount, 0);
-    actionModal(
-      "Settlement breakdown",
-      `<h3>${s.id}</h3><p class="section-intro">${s.status === "completed" ? "Confirmed transfer" : "Processing · not yet confirmed"}<br>${timestamp(s.at)}</p><div class="breakdown"><div><span>Online receipt count</span><strong>${receipts.length}</strong></div><div><span>Gross amount</span><strong>${money(gross)}</strong></div><div><span>Deductions</span><strong>₹0 · demo assumption</strong></div><div class="total"><span>Net transfer amount</span><strong>${money(s.amount)}</strong></div></div><p class="definition">Transfer reference: ${esc(s.reference || "Not available until confirmation")}<br>Expected transfer time: not promised; schedule still to be agreed.</p><div class="subheading"><h3>Included receipts</h3></div>${receipts.map((p) => `<div class="receipt-row"><span>${esc(p.reference)}<small>${p.appointment.reference} · ${timestamp(p.at)}</small></span><strong>${money(p.amount)}</strong></div>`).join("")}<button type="button" class="text-button" data-extra="settlement-help" data-id="${s.id}">Ask support about this transfer</button>`,
-      "",
-      null,
-    );
+    if (ctx.canFinance()) payments.openLegacy(id);
   }
   function notificationResults() {
     const read =
@@ -652,7 +644,7 @@ window.createWorkspaceTools = function (ctx) {
     "click",
     (e) => {
       const b = e.target.closest(
-        '[data-nav],[data-settings-tab],[data-close],a.brand,[data-extra="account"],[data-extra="support-details"],[data-extra="simulate-support"]',
+        '[data-page-back],[data-nav],[data-settings-tab],[data-payment-tab],[data-close],a.brand,[data-extra="account"],[data-extra="support-details"],[data-extra="simulate-support"]',
       );
       if (!b) return;
       const forms =
@@ -831,11 +823,9 @@ window.createWorkspaceTools = function (ctx) {
         if (entry.target) openAppointment(entry.target);
         else if (entry.kind === "settlement") settlementModal(entry.resource);
         else if (entry.category === "schedule") {
-          S.view = "schedules";
-          render();
+          ctx.navigate("schedules");
         } else if (entry.category === "support") {
-          S.view = "help";
-          render();
+          ctx.navigate("help");
         } else if (entry.category === "record-access") {
           const a = S.data.appointments.find(
             (a) => a.reference === entry.resource,
@@ -844,9 +834,9 @@ window.createWorkspaceTools = function (ctx) {
         } else if (!manager()) {
           ctx.navigate(entry.category === "support" ? "help" : "appointments");
         } else {
-          S.view = "settings";
-          S.settingsTab = entry.category === "staff" ? "team" : "profile";
-          render();
+          ctx.navigate("settings", {
+            settingsTab: entry.category === "staff" ? "team" : "profile",
+          });
         }
       }
       if (action === "page") {
@@ -899,6 +889,7 @@ window.createWorkspaceTools = function (ctx) {
     }
   });
   function resetFilters() {
+    payments.reset();
     Object.assign(R, {
       ledgerSearch: "",
       ledgerKind: "all",
@@ -913,6 +904,15 @@ window.createWorkspaceTools = function (ctx) {
     });
   }
   return {
+    navigationState: () => ({
+      ...JSON.parse(JSON.stringify(R)),
+      paymentUI: payments.snapshot(),
+    }),
+    restoreNavigation(state) {
+      const { paymentUI, ...reportState } = state;
+      Object.assign(R, reportState);
+      payments.restore(paymentUI);
+    },
     resetFilters,
     renderOverview,
     renderPayments,

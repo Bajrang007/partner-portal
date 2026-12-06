@@ -645,3 +645,227 @@ h1 {
     order: -1;
   }
 }
+/* Entry and navigation share quiet, predictable controls. */
+.heading-with-back,
+.access-heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+.heading-with-back > div {
+  min-width: 0;
+}
+.back-button {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  font-size: 24px;
+  line-height: 1;
+  display: inline-grid;
+  place-items: center;
+}
+.back-button svg {
+  width: 20px;
+  height: 20px;
+}
+.back-button:hover:not(:disabled) {
+  background: #edf5f8;
+  border-color: #9db8c6;
+}
+.back-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.access-heading {
+  align-items: center;
+  margin-bottom: 10px;
+}
+.access-body .access-heading h1 {
+  margin: 0;
+  font-size: 1.7rem;
+  line-height: 1.3;
+}
+.access-intro {
+  color: var(--muted);
+  margin: 0 0 26px;
+  line-height: 1.6;
+  font-size: 0.9375rem;
+}
+.access-context p {
+  line-height: 1.8;
+  margin-top: 18px;
+  font-size: 0.9375rem;
+}
+.join-partner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+  margin-top: 22px;
+  font-size: 0.875rem;
+}
+.join-partner .text-button {
+  min-height: 40px;
+  font-weight: 650;
+}
+#sampleAccounts {
+  border-top: 0;
+  margin-top: 14px;
+  padding-top: 0;
+}
+#sampleAccounts summary {
+  font-size: 0.875rem;
+  color: var(--muted);
+  cursor: pointer;
+  padding-block: 10px;
+}
+#partnerForm fieldset {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  display: grid;
+  gap: 15px;
+}
+#partnerForm .form-grid {
+  gap: 14px;
+}
+#partnerForm textarea {
+  min-height: 80px;
+}
+.registration-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  display: flex;
+  gap: 18px;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.registration-steps li {
+  border-bottom: 2px solid var(--line);
+  padding-bottom: 10px;
+  flex: 1;
+}
+.registration-steps .active {
+  border-color: var(--blue);
+  color: var(--blue);
+  font-weight: 650;
+}
+.access-body .error-text:empty {
+  display: none;
+}
+.application-status {
+  background: #f1f8f6;
+  border: 1px solid #d6e8e2;
+  border-radius: 12px;
+  padding: 24px;
+  margin-bottom: 20px;
+  line-height: 1.7;
+}
+.application-status h2 {
+  font-size: 1.1rem;
+  margin: 12px 0 8px;
+}
+.application-status p {
+  font-size: 0.9375rem;
+  color: var(--muted);
+  margin: 0;
+}
+.status-orb {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: #dcefe8;
+  color: #25634f;
+  font-weight: bold;
+}
+#pendingPartner > .button {
+  width: 100%;
+  margin-top: 20px;
+}
+.document-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #edf6f3;
+  color: #256653;
+}
+.document-shortcut svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+.appointment-table .documents-cell,
+.appointment-table .next-step-cell {
+  white-space: nowrap;
+}
+@media (min-width: 701px) {
+  .appointment-table th,
+  .appointment-table td {
+    padding-inline: 12px;
+  }
+  .appointment-table .doctor-column {
+    max-width: 190px;
+  }
+  .appointment-table .patient-initial {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .heading-with-back {
+    gap: 10px;
+  }
+  .back-button {
+    flex-basis: 36px;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+  }
+  .access-body .access-heading h1 {
+    font-size: 1.5rem;
+  }
+  .access-intro {
+    margin-bottom: 20px;
+  }
+  .appointment-table tr {
+    grid-template-columns: 74px minmax(0, 1fr);
+    gap: 8px 12px;
+  }
+  .appointment-table td.next-step-cell {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    justify-self: start;
+    padding-top: 8px;
+  }
+  .appointment-table td.documents-cell {
+    grid-row: 3;
+    grid-column: 1 / -1;
+    justify-self: end;
+    padding-top: 8px;
+  }
+  .appointment-table .next-step-cell .row-action,
+  .appointment-table .documents-cell .row-action {
+    min-height: 40px;
+    min-width: 112px;
+    justify-content: center;
+  }
+  .appointment-table .documents-cell .document-shortcut::after {
+    content: " documents";
+  }
+  .access-context {
+    gap: 20px;
+  }
+  .access-context h2 br {
+    display: none;
+  }
+}

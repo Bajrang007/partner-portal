@@ -10,7 +10,11 @@
     <title>Project Health · Hospital workspace</title>
     <link rel="stylesheet" href="hospital.css" />
     <link rel="stylesheet" href="features/workspace.css" />
+    <link rel="stylesheet" href="features/payments.css" />
+    <script src="features/settlement-model.js" defer></script>
     <script src="hospital-service.js" defer></script>
+    <script src="vendor/qrcode-generator/qrcode.js" defer></script>
+    <script src="features/payments.js" defer></script>
     <script src="vendor/pdf-lib/pdf-lib.min.js" defer></script>
     <script src="features/visit-attachment.js" defer></script>
     <script src="features/reception.js" defer></script>
@@ -27,23 +31,46 @@
             <span class="brand-symbol">+</span> Project Health
           </div>
           <div>
-            <span class="context-label">Hospital workspace</span>
-            <h2 id="accessHospital">Cityline Health Centre</h2>
-            <p id="accessBranch">Indiranagar · Bengaluru</p>
+            <span class="context-label">Hospital partner portal</span>
+            <h2>Your daily work. <br />A little simpler.</h2>
+            <p>
+              Appointments, visit documents and your team. Together in one clear
+              workspace.
+            </p>
           </div>
           <div class="access-note">
-            Staff access<span>Local demo · Fictional records</span>
+            Made for hospital teams<span
+              >Local preview · Use fictional details only</span
+            >
           </div>
         </aside>
         <div class="access-body">
-          <h1 id="signInTitle">Staff sign in</h1>
+          <div class="access-heading">
+            <button
+              type="button"
+              class="icon-button back-button"
+              id="accessBack"
+              aria-label="Back to sign in"
+              title="Back to sign in"
+              hidden
+            >
+              ←
+            </button>
+            <h1 id="signInTitle">Staff sign in</h1>
+          </div>
+          <p class="access-intro" id="accessIntro">
+            Use the login ID created by your hospital.
+          </p>
           <form id="signInForm">
             <label class="field"
-              >Work email<input
+              >Login ID or work email<input
                 id="staffEmail"
                 required
-                type="email"
+                type="text"
+                maxlength="150"
                 autocomplete="username"
+                autocapitalize="none"
+                spellcheck="false"
             /></label>
             <div id="loginFields">
               <label class="field" for="staffPassword">Password</label>
@@ -52,30 +79,188 @@
                   id="staffPassword"
                   type="password"
                   required
+                  maxlength="128"
                   autocomplete="current-password"
-                /><button type="button" class="text-button" id="showPassword">
+                /><button
+                  type="button"
+                  class="text-button"
+                  id="showPassword"
+                  aria-label="Show password"
+                >
                   Show
                 </button>
               </div>
             </div>
-            <small class="muted" id="sampleHint"
-              >Use fictional account details only.</small
-            >
             <div id="loginMessage" role="status"></div>
             <button class="button primary" id="loginSubmit">Sign in</button>
           </form>
-          <button class="text-button" id="accountHelp">Forgot password?</button
-          ><button class="text-button" id="returnLogin" hidden>
-            Back to sign in
-          </button>
+          <button class="text-button" id="accountHelp">Forgot password?</button>
           <button class="text-button" id="useDifferentAccount" hidden>
             Use another account
           </button>
-          <section id="sampleAccounts">
-            <h3>Try a sample account</h3>
-            <p>Select a staff member to fill in their demo details.</p>
+          <div class="join-partner" id="joinPartner">
+            <span>New hospital?</span
+            ><button type="button" class="text-button" id="becomePartner">
+              Become a partner →
+            </button>
+          </div>
+          <details id="sampleAccounts">
+            <summary>Explore the demo</summary>
+            <p>Choose a fictional staff account. Demo password: Demo123!</p>
             <div class="sample-list" id="sampleList"></div>
+          </details>
+          <form id="partnerForm" hidden>
+            <ol class="registration-steps" aria-label="Registration progress">
+              <li data-step-label="0">1 · Hospital</li>
+              <li data-step-label="1">2 · Administrator</li>
+            </ol>
+            <fieldset id="hospitalFields">
+              <legend class="sr-only">Hospital details</legend>
+              <label class="field"
+                >Hospital name<input
+                  name="hospital"
+                  required
+                  maxlength="150"
+                  autocomplete="organization"
+              /></label>
+              <div class="form-grid">
+                <label class="field"
+                  >City<input
+                    name="city"
+                    required
+                    maxlength="100"
+                    autocomplete="address-level2" /></label
+                ><label class="field"
+                  >Contact number<input
+                    name="phone"
+                    type="tel"
+                    required
+                    maxlength="30"
+                    autocomplete="tel"
+                /></label>
+              </div>
+              <label class="field"
+                >Hospital address<textarea
+                  name="address"
+                  required
+                  maxlength="300"
+                  rows="2"
+                  autocomplete="street-address"
+                ></textarea>
+              </label>
+            </fieldset>
+            <fieldset id="administratorFields" hidden disabled>
+              <legend class="sr-only">Administrator account</legend>
+              <label class="field"
+                >Your full name<input
+                  name="name"
+                  required
+                  maxlength="100"
+                  autocomplete="name"
+              /></label>
+              <label class="field"
+                >Work email<input
+                  name="email"
+                  type="email"
+                  required
+                  maxlength="150"
+                  autocomplete="email"
+              /></label>
+              <label class="field"
+                >Choose a login ID<input
+                  name="loginId"
+                  required
+                  minlength="3"
+                  maxlength="80"
+                  pattern="[a-zA-Z0-9._@+\-]{3,80}"
+                  autocomplete="username"
+                  autocapitalize="none"
+                  spellcheck="false"
+                  aria-describedby="loginIdHint"
+                /><small id="loginIdHint"
+                  >3–80 characters. Use letters, numbers, dots, underscores, +,
+                  - or @.</small
+                ></label
+              >
+              <label class="field"
+                >Choose a password<input
+                  name="password"
+                  type="password"
+                  required
+                  minlength="8"
+                  maxlength="128"
+                  autocomplete="new-password"
+                  aria-describedby="newPasswordHint"
+                /><small id="newPasswordHint"
+                  >At least 8 characters. Use a password only for this
+                  preview.</small
+                ></label
+              >
+              <label class="field"
+                >Confirm password<input
+                  name="confirmPassword"
+                  type="password"
+                  required
+                  minlength="8"
+                  maxlength="128"
+                  autocomplete="new-password"
+              /></label>
+              <p class="definition">
+                This account will manage your hospital’s team and settings.
+                Registration is saved on this device only.
+              </p>
+            </fieldset>
+            <div id="partnerError" class="error-text" role="alert"></div>
+            <button class="button primary" id="partnerSubmit">
+              Continue →
+            </button>
+          </form>
+          <section id="pendingPartner" hidden>
+            <div class="application-status">
+              <span class="status-orb" aria-hidden="true">✓</span>
+              <h2>Application saved</h2>
+              <p>
+                Your administrator account is ready. Hospital access begins
+                after partnership approval.
+              </p>
+            </div>
+            <p class="definition">
+              Local preview only. No application was sent for review. You can
+              simulate approval to explore your hospital’s empty workspace.
+            </p>
+            <div id="approvalError" class="error-text" role="alert"></div>
+            <button type="button" class="button primary" id="previewApproval">
+              Simulate approval & enter
+            </button>
           </section>
+          <form id="passwordChangeForm" hidden>
+            <p class="definition">
+              Your hospital created your initial password. Choose your own
+              before entering the workspace.
+            </p>
+            <label class="field"
+              >New password<input
+                name="password"
+                type="password"
+                required
+                minlength="8"
+                maxlength="128"
+                autocomplete="new-password"
+              /><small
+                >8–128 characters. Must differ from the initial password.</small
+              ></label
+            ><label class="field"
+              >Confirm new password<input
+                name="confirmPassword"
+                type="password"
+                required
+                minlength="8"
+                maxlength="128"
+                autocomplete="new-password"
+            /></label>
+            <div id="passwordChangeError" class="error-text" role="alert"></div>
+            <button class="button primary">Save password & enter</button>
+          </form>
         </div>
       </div>
     </section>

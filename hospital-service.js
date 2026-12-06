@@ -1,7 +1,8 @@
 /* Local adapter. Replace this boundary with the shared authenticated API before production. */
 (() => {
   "use strict";
-  const KEY = "project-health-hospital-v2";
+  const DEFAULT_KEY = "project-health-hospital-v2";
+  let KEY = DEFAULT_KEY;
   const DAY = "2026-11-03";
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const uid = (prefix) =>
@@ -343,6 +344,100 @@
       return seed();
     }
   }
+
+  const PARTNER_INDEX = "project-health-partners-v1";
+  let pendingPartner = null;
+
+  function workspaceKeys() {
+    const keys = JSON.parse(localStorage.getItem(PARTNER_INDEX) || "[]");
+    return [DEFAULT_KEY, ...keys];
+  }
+  function workspaceData(key) {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : key === DEFAULT_KEY ? seed() : null;
+  }
+  function identifiers(member) {
+    return [member.loginId, member.email, demoEmails[member.id]]
+      .filter(Boolean)
+      .map((value) => value.toLowerCase());
+  }
+  function ensureUniqueLogin(loginId, email = "", exceptId = null) {
+    const candidates = [loginId, email]
+      .filter(Boolean)
+      .map((value) => value.toLowerCase());
+    for (const key of workspaceKeys()) {
+      if (
+        workspaceData(key)?.team.some(
+          (member) =>
+            !(key === KEY && member.id === exceptId) &&
+            identifiers(member).some((id) => candidates.includes(id)),
+        )
+      )
+        throw Error(
+          "This login ID or email is already in use. Choose another.",
+        );
+    }
+  }
+  function validLogin(value) {
+    const login = text(value, "Login ID", 80);
+    if (!/^[a-zA-Z0-9._@+-]{3,80}$/.test(login))
+      throw Error(
+        "Use 3–80 letters, numbers, dots, underscores or @ in the login ID.",
+      );
+    return login;
+  }
+  async function makeCredential(password, salt) {
+    if (
+      typeof password !== "string" ||
+      password.length < 8 ||
+      password.length > 128
+    )
+      throw Error("Use a password with 8–128 characters.");
+    const bytes = salt
+      ? new Uint8Array(salt)
+      : crypto.getRandomValues(new Uint8Array(16));
+    const material = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(password),
+      "PBKDF2",
+      false,
+      ["deriveBits"],
+    );
+    const derived = await crypto.subtle.deriveBits(
+      { name: "PBKDF2", salt: bytes, iterations: 100000, hash: "SHA-256" },
+      material,
+      256,
+    );
+    return {
+      salt: Array.from(bytes),
+      hash: Array.from(new Uint8Array(derived))
+        .map((n) => n.toString(16).padStart(2, "0"))
+        .join(""),
+    };
+  }
+  async function passwordMatches(member, password) {
+    if (!member.credential)
+      return ["u1", "u2"].includes(member.id) && password === "Demo123!";
+    if (password.length < 8 || password.length > 128) return false;
+    return (
+      (await makeCredential(password, member.credential.salt)).hash ===
+      member.credential.hash
+    );
+  }
+  function loadWorkspace(key) {
+    if (!workspaceKeys().includes(key))
+      throw Error("Hospital workspace unavailable.");
+    const next = workspaceData(key);
+    if (!next) throw Error("Hospital workspace unavailable.");
+    KEY = key;
+    db = next;
+    lastRaw = localStorage.getItem(KEY);
+    storageMessage = "";
+  }
+  function publicMember(member) {
+    const { credential, ...visible } = member;
+    return { ...visible, email: member.email || demoEmails[member.id] || "" };
+  }
   let db = read();
   function audit(data, label, resource, category = "settings") {
     data.audit.push({
@@ -365,9 +460,7 @@
   };
   let staffId = "u1";
   function accounts() {
-    return db.team
-      .filter((m) => m.role !== "Finance")
-      .map((m) => ({ ...m, email: m.email || demoEmails[m.id] || "" }));
+    return db.team.filter((m) => m.role !== "Finance").map(publicMember);
   }
   function operator() {
     return accounts().find((m) => m.id === staffId) || {};
@@ -491,7 +584,137 @@
     accounts,
     operator,
     allowed,
+    workspaceKey: () => KEY,
+    async registerHospital(payload) {
+      const loginId = validLogin(payload.loginId);
+      const email = text(payload.email, "Work email", 150);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        throw Error("Enter a valid work email.");
+      if (payload.password !== payload.confirmPassword)
+        throw Error("The passwords do not match.");
+      ensureUniqueLogin(loginId, email);
+      const credential = await makeCredential(payload.password);
+      ensureUniqueLogin(loginId, email);
+      const hospitalId = uid("hospital");
+      const key = DEFAULT_KEY + "-" + hospitalId;
+      const data = {
+        schema: 2,
+        revision: 0,
+        facility: {
+          id: hospitalId,
+          name: text(payload.hospital, "Hospital name", 150),
+          branch: text(payload.city, "City", 100),
+          address: text(payload.address, "Address", 300),
+          phone: text(payload.phone, "Contact number", 30),
+          email,
+          instructions: "",
+          partnerStatus: "pending",
+        },
+        providers: [],
+        sessions: [],
+        appointments: [],
+        settlements: [],
+        support: [],
+        audit: [],
+        team: [
+          {
+            id: uid("admin"),
+            name: text(payload.name, "Administrator name", 100),
+            email,
+            loginId,
+            role: roleLabels.manager,
+            status: "Active local account",
+            credential,
+          },
+        ],
+      };
+      const digits = data.facility.phone.replace(/\D/g, "");
+      if (digits.length < 10 || digits.length > 15)
+        throw Error("Enter a contact number with 10–15 digits.");
+      const existing = JSON.parse(localStorage.getItem(PARTNER_INDEX) || "[]");
+      localStorage.setItem(key, JSON.stringify(data));
+      try {
+        localStorage.setItem(PARTNER_INDEX, JSON.stringify([...existing, key]));
+      } catch (error) {
+        localStorage.removeItem(key);
+        throw error;
+      }
+      pendingPartner = { key, id: data.team[0].id };
+      return { loginId, status: "pending" };
+    },
+    async signIn(loginId, password) {
+      pendingPartner = null;
+      const query = String(loginId).trim().toLowerCase();
+      for (const key of workspaceKeys()) {
+        const data = workspaceData(key);
+        const member = data?.team.find(
+          (m) => m.role !== "Finance" && identifiers(m).includes(query),
+        );
+        if (!member || !member.status.startsWith("Active")) continue;
+        if (!(await passwordMatches(member, password))) break;
+        if (data.facility.partnerStatus === "pending") {
+          pendingPartner = { key, id: member.id };
+          return { pending: true };
+        }
+        loadWorkspace(key);
+        this.selectStaff(member.id);
+        return { member: publicMember(member) };
+      }
+      throw Error("Check your login ID and password, then try again.");
+    },
+    async previewApproval() {
+      if (!pendingPartner) throw Error("Sign in to view your application.");
+      const { key, id } = pendingPartner;
+      const data = workspaceData(key);
+      if (!data || data.facility.partnerStatus !== "pending")
+        throw Error("This application has already changed. Sign in again.");
+      data.facility.partnerStatus = "active-demo";
+      data.audit.push({
+        id: uid("event"),
+        at: now(),
+        label: "Approval simulated in local preview",
+        actor: "Local preview",
+        category: "settings",
+        resource: data.facility.id,
+      });
+      data.revision++;
+      localStorage.setItem(key, JSON.stringify(data));
+      pendingPartner = null;
+      loadWorkspace(key);
+      this.selectStaff(id);
+      return operator();
+    },
+    async changeInitialPassword(password, confirm) {
+      if (password !== confirm) throw Error("The passwords do not match.");
+      const member = db.team.find((m) => m.id === staffId);
+      if (!member?.mustChangePassword)
+        throw Error("Password update unavailable.");
+      if (await passwordMatches(member, password))
+        throw Error("Choose a different password from the initial one.");
+      const credential = await makeCredential(password);
+      return transact((data) => {
+        const current = data.team.find((m) => m.id === staffId);
+        current.credential = credential;
+        current.mustChangePassword = false;
+        audit(data, "Initial password changed", staffId, "staff");
+        return publicMember(current);
+      });
+    },
+    restoreWorkspace(key, id) {
+      loadWorkspace(key || DEFAULT_KEY);
+      this.selectStaff(id);
+      return operator();
+    },
+    demoAccounts() {
+      return workspaceData(DEFAULT_KEY)
+        .team.filter(
+          (m) => ["u1", "u2"].includes(m.id) && m.status.startsWith("Active"),
+        )
+        .map(publicMember);
+    },
     selectStaff(id) {
+      if (db.facility.partnerStatus === "pending")
+        throw Error("This hospital application is awaiting approval.");
       const member = accounts().find(
         (m) => m.id === id && m.status.startsWith("Active"),
       );
@@ -520,6 +743,132 @@
     },
     payment,
     booked,
+    getSettlements() {
+      manager();
+      return clone(window.settlementModel.records(db));
+    },
+    syncWorkspace() {
+      const id = staffId;
+      loadWorkspace(KEY);
+      this.selectStaff(id);
+    },
+    async beginSettlementPreview(id, amount, requestKey) {
+      manager();
+      const amountPaise = window.settlementModel.paise(amount);
+      if (!requestKey || typeof requestKey !== "string")
+        throw Error("A payment request reference is required.");
+      return transact((data) => {
+        data.settlementEvents ||= [];
+        const existing = data.settlementEvents.find(
+          (e) => e.requestKey === requestKey,
+        );
+        if (existing) {
+          if (existing.settlementId !== id || existing.amount !== amountPaise)
+            throw Error(
+              "This request reference was already used for another amount.",
+            );
+          return existing;
+        }
+        const batch = window.settlementModel
+          .records(data)
+          .find((b) => b.id === id);
+        if (!batch) throw Error("Settlement unavailable. Refresh the page.");
+        if (batch.processing)
+          throw Error(
+            "A payment or transfer is already processing. Wait for its confirmation before retrying.",
+          );
+        if (amountPaise < 1 || amountPaise > batch.outstanding)
+          throw Error(
+            "Enter an amount above zero and no greater than the outstanding balance.",
+          );
+        const event = {
+          id: uid("settle"),
+          requestKey,
+          settlementId: id,
+          channel: batch.channel,
+          collectionDate: batch.collectionDate,
+          amount: amountPaise,
+          status: "processing",
+          initiatedAt: now(),
+          confirmedAt: null,
+          reference: null,
+          source: "Local simulation",
+          actor: actor(),
+        };
+        data.settlementEvents.push(event);
+        audit(data, "Settlement simulation started · " + id, id, "payments");
+        return event;
+      });
+    },
+    async resolveSettlementPreview(id, outcome) {
+      manager();
+      if (!["completed", "failed"].includes(outcome))
+        throw Error("Choose a valid preview outcome.");
+      return transact((data) => {
+        let event = (data.settlementEvents || []).find((e) => e.id === id);
+        if (!event) {
+          const batch = window.settlementModel
+            .records(data)
+            .find((b) => b.events.some((e) => e.id === id));
+          const old = batch?.events.find((e) => e.id === id);
+          if (old?.legacyId) {
+            const legacy = data.settlements.find((s) => s.id === old.legacyId);
+            if (legacy.status !== "processing") {
+              if (legacy.status === outcome) return old;
+              throw Error("A confirmed outcome cannot be changed.");
+            }
+            if (outcome === "completed" && old.amount > batch.outstanding)
+              throw Error(
+                "The payable amount changed. Simulate failure before retrying.",
+              );
+            legacy.status = outcome;
+            legacy.confirmedAt = now();
+            legacy.reference =
+              outcome === "completed"
+                ? uid("DEMO-TRANSFER")
+                : uid("DEMO-FAILED");
+            audit(
+              data,
+              "Earlier preview transfer " + outcome,
+              old.settlementId,
+              "payments",
+            );
+            return {
+              ...old,
+              status: outcome,
+              confirmedAt: legacy.confirmedAt,
+              reference: legacy.reference,
+            };
+          }
+          throw Error("Payment preview unavailable.");
+        }
+        if (event.status !== "processing") {
+          if (event.status === outcome) return event;
+          throw Error("A confirmed outcome cannot be changed.");
+        }
+        if (outcome === "completed") {
+          const batch = window.settlementModel
+            .records(data)
+            .find((b) => b.id === event.settlementId);
+          if (event.amount > batch.outstanding)
+            throw Error(
+              "The payable amount changed. Simulate failure, then generate a new payment request.",
+            );
+        }
+        event.status = outcome;
+        event.confirmedAt = now();
+        event.reference = uid(
+          outcome === "completed" ? "DEMO-CONFIRMED" : "DEMO-FAILED",
+        );
+        audit(
+          data,
+          "Settlement simulation " + outcome + " · " + event.settlementId,
+          event.settlementId,
+          "payments",
+        );
+        return event;
+      });
+    },
     async updateVisit(id, next, reason = "") {
       requireTask("visit");
       return transact((data) => {
@@ -573,6 +922,7 @@
         a.payments.push({
           id: uid("cash"),
           kind: "cash",
+          platformFeePaise: window.settlementModel.FEE,
           amount: a.fee,
           at: now(),
           actor: operator().name,
@@ -808,30 +1158,36 @@
     },
     async addTeam(payload) {
       manager();
+      const loginId = validLogin(payload.loginId);
+      if (!["frontdesk", "manager"].includes(payload.role))
+        throw Error("Choose a staff role.");
+      const email = text(payload.email, "Work email", 150);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+        throw Error("Enter a valid work email.");
+      if (payload.password !== payload.confirmPassword)
+        throw Error("The passwords do not match.");
+      ensureUniqueLogin(loginId, email);
+      const credential = await makeCredential(payload.password);
+      ensureUniqueLogin(loginId, email);
       return transact((data) => {
-        if (
-          accounts().some(
-            (m) =>
-              m.email.toLowerCase() ===
-              String(payload.email).trim().toLowerCase(),
-          )
-        )
-          throw Error("A staff account already uses that email.");
         const member = {
           id: uid("user"),
           name: text(payload.name, "Name", 100),
-          email: text(payload.email, "Email", 150),
-          role: roleLabels[payload.role] || roleLabels.frontdesk,
-          status: "Draft · invitation not sent",
+          email,
+          loginId,
+          role: roleLabels[payload.role],
+          status: "Active local account",
+          credential,
+          mustChangePassword: true,
         };
         data.team.push(member);
         audit(
           data,
-          "Staff invitation draft saved · " + member.name,
+          "Staff account created · " + member.name,
           member.id,
           "staff",
         );
-        return member;
+        return publicMember(member);
       });
     },
     async addSupport(payload) {
@@ -909,12 +1265,13 @@
           throw Error("Enter a work email for this account.");
         if (m.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.email))
           throw Error("Enter a valid email.");
+        ensureUniqueLogin(m.loginId, m.email, id);
         m.role = roleLabels[payload.role] || roleLabels.frontdesk;
         m.status = payload.active
           ? "Active demo account"
           : "Deactivated demo account";
         audit(data, "Staff access updated · " + m.name, id, "staff");
-        return m;
+        return publicMember(m);
       });
     },
     async setDoctorFee(id, value) {
@@ -1000,6 +1357,13 @@
     },
     async reset() {
       manager();
+      if (KEY !== DEFAULT_KEY)
+        throw Error(
+          "Sample reset is available only in the demonstration hospital.",
+        );
+      const documentIds = db.appointments.flatMap((a) =>
+        a.documents.map((d) => d.id),
+      );
       const next = seed();
       const raw = JSON.stringify(next);
       localStorage.setItem(KEY, raw);
@@ -1010,7 +1374,7 @@
         const d = await openFiles();
         await new Promise((resolve, reject) => {
           const tx = d.transaction("files", "readwrite");
-          tx.objectStore("files").clear();
+          for (const id of documentIds) tx.objectStore("files").delete(id);
           tx.oncomplete = resolve;
           tx.onerror = reject;
         });

@@ -154,6 +154,11 @@ window.createReceptionViews = function (ctx) {
   }
 
   return {
+    navigationState: () => ({ documentFilter, documentQuery }),
+    restoreNavigation(state) {
+      documentFilter = state.documentFilter;
+      documentQuery = state.documentQuery;
+    },
     appointments,
     documents,
     documentRows,

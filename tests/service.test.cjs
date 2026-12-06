@@ -12,6 +12,7 @@ function setup() {
   let fail = false;
   const localStorage = {
     getItem: (k) => storage.get(k) ?? null,
+    removeItem: (k) => storage.delete(k),
     setItem: (k, v) => {
       if (fail) throw Error("Storage full");
       storage.set(k, v);
@@ -22,12 +23,14 @@ function setup() {
     localStorage,
     console,
     Blob,
+    TextEncoder,
     Uint8Array,
     Date,
     JSON,
     Math,
     crypto: require("node:crypto").webcrypto,
   };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../features/settlement-model.js"),"utf8"), context);
   vm.runInNewContext(source, context);
   return {
     api: context.window.partnerService,
@@ -234,5 +237,111 @@ test("staff fee changes preserve accepted prices and new activity has the right 
   assert.equal(
     data.appointments.find((a) => a.id === "a1044").payments.at(-1).actor,
     "Arun Mehta",
+  );
+});
+const registration = {
+  hospital: "Test Hospital",
+  city: "Mysuru",
+  address: "10 Test Road",
+  phone: "9000000000",
+  name: "Test Administrator",
+  email: "admin@hospital.test",
+  loginId: "test.admin",
+  password: "Preview123!",
+  confirmPassword: "Preview123!",
+};
+test("hospital registration owns credentials, requires preview approval and isolates hospital records", async () => {
+  const { api, storage } = setup();
+  await assert.rejects(
+    api.registerHospital({ ...registration, confirmPassword: "wrong" }),
+    /do not match/,
+  );
+  await api.registerHospital(registration);
+  assert.ok(
+    ![...storage.values()].some((value) => value.includes("Preview123!")),
+    "plaintext passwords are not saved",
+  );
+  await assert.rejects(
+    api.registerHospital({ ...registration, loginId: "another" }),
+    /already in use/,
+  );
+  await assert.rejects(
+    api.signIn("test.admin", "Wrong123!"),
+    /Check your login/,
+  );
+  assert.equal((await api.signIn("TEST.ADMIN", "Preview123!")).pending, true);
+  await api.previewApproval();
+  const key = api.workspaceKey();
+  let own = await api.getData();
+  assert.equal(own.facility.name, registration.hospital);
+  assert.equal(own.appointments.length, 0);
+  assert.equal(own.team.length, 1);
+  assert.equal(own.team[0].credential, undefined);
+  await assert.rejects(api.reset(), /only in the demonstration hospital/);
+  await api.signIn("admin@example.test", "Demo123!");
+  assert.notEqual(api.workspaceKey(), key);
+  assert.equal((await api.getData()).appointments.length, 12);
+  await api.signIn("test.admin", "Preview123!");
+  assert.equal(api.workspaceKey(), key);
+  assert.equal((await api.getData()).appointments.length, 0);
+});
+test("hospital-created staff must choose a new password, can sign in again and lose access when deactivated", async () => {
+  const { api } = setup();
+  await api.registerHospital(registration);
+  await api.previewApproval();
+  const key = api.workspaceKey(),
+    admin = api.operator().id;
+  const staff = await api.addTeam({
+    name: "Test Reception",
+    email: "reception@hospital.test",
+    loginId: "test.reception",
+    role: "frontdesk",
+    password: "Initial123!",
+    confirmPassword: "Initial123!",
+  });
+  assert.equal(staff.mustChangePassword, true);
+  await assert.rejects(
+    api.addTeam({
+      name: "Duplicate",
+      email: "admin@example.test",
+      loginId: "duplicate",
+      role: "frontdesk",
+      password: "Initial123!",
+      confirmPassword: "Initial123!",
+    }),
+    /already in use/,
+  );
+  const result = await api.signIn("test.reception", "Initial123!");
+  assert.equal(result.member.mustChangePassword, true);
+  await assert.rejects(
+    api.changeInitialPassword("Initial123!", "Initial123!"),
+    /different password/,
+  );
+  await assert.rejects(
+    api.changeInitialPassword("NewPassword123!", "mismatch"),
+    /do not match/,
+  );
+  await api.changeInitialPassword("NewPassword123!", "NewPassword123!");
+  await assert.rejects(
+    api.signIn("test.reception", "Initial123!"),
+    /Check your login/,
+  );
+  assert.equal(
+    (await api.signIn("test.reception", "NewPassword123!")).member
+      .mustChangePassword,
+    false,
+  );
+  assert.equal(api.allowed("schedule"), false);
+  await assert.rejects(api.addTeam({}), /administrator/);
+  api.restoreWorkspace(key, admin);
+  await api.updateTeam(staff.id, {
+    name: staff.name,
+    email: staff.email,
+    role: "frontdesk",
+    active: false,
+  });
+  await assert.rejects(
+    api.signIn("test.reception", "NewPassword123!"),
+    /Check your login/,
   );
 });

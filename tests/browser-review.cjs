@@ -28,6 +28,8 @@ const assert = require("node:assert/strict");
   };
   page.setDefaultTimeout(6000);
   async function login(id) {
+    if (!(await page.locator("#sampleAccounts").evaluate((el) => el.open)))
+      await page.locator("#sampleAccounts summary").click();
     await page.locator('[data-sample="' + id + '"]').click();
     await page.locator("#loginSubmit").click();
     await page.locator("#staffAccess").waitFor({ state: "hidden" });
@@ -142,10 +144,19 @@ const assert = require("node:assert/strict");
     );
     await page.locator('[data-close="action"]').first().click();
     await page.locator('[data-payment-tab="settlements"]').click();
-    await page.locator('[data-extra="settlement"]').first().click();
-    assert.match(await page.locator("#actionDialog").innerText(), /TXN-1043/);
-    assert.match(await page.locator("#actionDialog").innerText(), /₹1,000/);
-    await page.locator('[data-close="action"]').first().click();
+    await page
+      .locator(
+        '[data-payment-batch="HOSP-001-ONLINE-20261103"]:not([data-payment-section])',
+      )
+      .click();
+    assert.match(await page.locator("#main").innerText(), /₹1,920/);
+    assert.match(await page.locator("#main").innerText(), /DEMO-TRANSFER-1103/);
+    await page.locator('[data-payment-section="appointments"]').click();
+    assert.match(
+      await page.locator(".settlement-table").innerText(),
+      /TXN-1043/,
+    );
+    await page.locator("[data-page-back]").click();
     ok("Filtered transactions and linked settlement breakdowns work");
     await page.locator('[data-nav="settings"]').click();
     await page
@@ -266,8 +277,7 @@ const assert = require("node:assert/strict");
       await page.locator("#loginMessage").innerText(),
       /No email was sent/,
     );
-    await page.locator("#returnLogin").click();
-    await signOut();
+    await page.locator("#accessBack").click();
     await login("u1");
     await page.locator('[data-extra="account"]').first().click();
     await page.locator('[data-staff-exit="lock"]').click();

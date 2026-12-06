@@ -24,9 +24,12 @@
     reportDate: api.DAY,
     paymentPeriod: "all",
     paymentTab: "collections",
+    settlementId: null,
+    settlementSection: "summary",
     grant: null,
   };
   const paths = {
+    back: '<path d="M20 12H4m6-6-6 6 6 6"/>',
     calendar:
       '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4m8-4v4M3 11h18m-13 4h2m4 0h2"/>',
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -130,8 +133,12 @@
     `<div class="alert ${type}">${icon("info")}<div>${message}</div></div>`;
   const empty = (title, copy, extra = "") =>
     `<div class="empty-state">${icon("calendar")}<strong>${title}</strong><p>${copy}</p>${extra}</div>`;
+  const pageHistory = [];
+  const historyKeys = Object.keys(S).filter(
+    (key) => !["data", "role", "grant", "selected", "detailTab"].includes(key),
+  );
   function heading(kicker, title, subtitle, side = "") {
-    return `<div class="page-heading"><div><h1>${title}</h1>${subtitle ? `<p>${subtitle}</p>` : ""}</div><div class="heading-side">${side}</div></div>`;
+    return `<div class="page-heading"><div class="heading-with-back"><button type="button" class="icon-button back-button" data-page-back aria-label="Back to previous page" title="${pageHistory.length ? "Back to previous page" : "You are on your starting page"}" ${pageHistory.length ? "" : "disabled"}>${icon("back")}</button><div><h1>${title}</h1>${subtitle ? `<p>${subtitle}</p>` : ""}</div></div><div class="heading-side">${side}</div></div>`;
   }
   const datePill = () =>
     `<span class="date-pill">${icon("calendar")}Tue, 3 Nov 2026 <small>DEMO DAY</small></span>`;
@@ -171,13 +178,36 @@
       manager()
     );
   }
-  function navigate(view) {
+  function navigate(view, changes = {}) {
     if (!canNavigate(view)) return;
-    S.view = view;
+    if (
+      view !== S.view ||
+      Object.entries(changes).some(([key, value]) => S[key] !== value)
+    ) {
+      pageHistory.push({
+        state: Object.fromEntries(historyKeys.map((key) => [key, S[key]])),
+        scroll: window.scrollY,
+        reception: reception.navigationState(),
+        extras: extras.navigationState(),
+      });
+      if (pageHistory.length > 40) pageHistory.shift();
+    }
+    Object.assign(S, changes, { view });
     mobileClose();
     render();
     $("#main").focus({ preventScroll: true });
     window.scrollTo({ top: 0, behavior: "instant" });
+  }
+  function goBack() {
+    const previous = pageHistory.pop();
+    if (!previous) return;
+    Object.assign(S, previous.state);
+    reception.restoreNavigation(previous.reception);
+    extras.restoreNavigation(previous.extras);
+    mobileClose();
+    render();
+    $("#main").focus({ preventScroll: true });
+    window.scrollTo({ top: previous.scroll, behavior: "instant" });
   }
   function render() {
     $$(".manager-only").forEach((x) => (x.hidden = !manager()));
@@ -267,7 +297,7 @@
       .map((a, i) => {
         const d = doctor(a.doctorId),
           pay = api.payment(a);
-        return `<tr><td><strong>${timeLabel(a.time)}</strong><small>${dateLabel(a.date)}</small></td><td><button class="patient-button" data-open="${a.id}" aria-label="Open ${esc(a.patient)} appointment"><span class="patient-initial tone-${a.patientId.slice(-2) % 4}">${esc(initials(a.patient))}</span><span><strong>${esc(a.patient)}</strong><small>${a.reference}</small><small class="mobile-doctor">${esc(d.name)}</small></span></button></td><td class="doctor-column"><strong>${esc(d.name)}</strong><small>${esc(d.department)}</small></td><td><div class="status-stack">${badge(a.visit, a.visit === "completed" ? "Completed" : visitNames[a.visit])}<span class="payment-label ${pay}">${icon(pay === "cash" || pay === "online" ? "check" : "wallet")}${payNames[pay]}</span></div></td><td><button class="row-action" data-open="${a.id}" ${a.visit === "not-arrived" && a.date <= api.DAY ? 'data-check-in="true"' : ""}>${a.visit === "not-arrived" && a.date <= api.DAY ? "Check in" : a.visit === "arrived" ? "Open visit" : a.visit === "completed" ? "View visit" : "View"}</button></td></tr>`;
+        return `<tr><td><strong>${timeLabel(a.time)}</strong><small>${dateLabel(a.date)}</small></td><td><button class="patient-button" data-open="${a.id}" aria-label="Open ${esc(a.patient)} appointment"><span class="patient-initial tone-${a.patientId.slice(-2) % 4}">${esc(initials(a.patient))}</span><span><strong>${esc(a.patient)}</strong><small>${a.reference}</small><small class="mobile-doctor">${esc(d.name)}</small></span></button></td><td class="doctor-column"><strong>${esc(d.name)}</strong><small>${esc(d.department)}</small></td><td><div class="status-stack">${badge(a.visit, a.visit === "completed" ? "Completed" : visitNames[a.visit])}<span class="payment-label ${pay}">${icon(pay === "cash" || pay === "online" ? "check" : "wallet")}${payNames[pay]}</span></div></td><td class="next-step-cell"><button class="row-action" data-open="${a.id}" ${a.visit === "not-arrived" && a.date <= api.DAY ? 'data-check-in="true"' : ""}>${a.visit === "not-arrived" && a.date <= api.DAY ? "Check in" : a.visit === "arrived" ? "Open visit" : a.visit === "completed" ? "View visit" : "View"}</button></td>${api.allowed("documents") ? `<td class="documents-cell"><button class="row-action document-shortcut" data-open="${a.id}" data-open-tab="documents" aria-label="Documents for ${esc(a.patient)}">${icon("file")}${a.documents.some((d) => !d.withdrawn) ? "View · " + a.documents.filter((d) => !d.withdrawn).length : "Add"}</button></td>` : ""}</tr>`;
       })
       .join("");
   }
@@ -276,7 +306,7 @@
     const pages = Math.max(1, Math.ceil(all.length / 6));
     S.page = Math.min(S.page, pages);
     const rows = all.slice((S.page - 1) * 6, S.page * 6);
-    return `<div class="card-heading list-count"><div><h2>${S.tab === "all" ? "All appointments" : S.tab === "upcoming" ? "Upcoming appointments" : S.tab === "documents" ? "Visits without documents" : S.date === api.DAY ? "Today’s appointments" : dateLabel(S.date, true)}</h2><p>${S.tab === "documents" ? "Completed visits with no active documents. Some visits may not need an upload." : "Confirmed bookings from the patient app"}</p></div><small>${all.length} appointments</small></div>${rows.length ? `<table class="appointment-table"><thead><tr><th>TIME</th><th>PATIENT</th><th class="doctor-column">DOCTOR & DEPARTMENT</th><th>VISIT & PAYMENT</th><th>NEXT STEP</th></tr></thead><tbody>${appointmentRows(rows)}</tbody></table>` : empty("No appointments in this view", "Try a different date or clear the search and filters.", '<button class="button" data-action="clear-filters">Clear filters</button>')}<div class="table-footer"><span>${all.length ? `${(S.page - 1) * 6 + 1}–${Math.min(S.page * 6, all.length)} of ${all.length}` : "0"} appointments · IST</span><div class="pager"><button aria-label="Previous page" data-page="-1" ${S.page === 1 ? "disabled" : ""}>‹</button><span>Page ${S.page} of ${pages}</span><button aria-label="Next page" data-page="1" ${S.page === pages ? "disabled" : ""}>›</button></div></div>`;
+    return `<div class="card-heading list-count"><div><h2>${S.tab === "all" ? "All appointments" : S.tab === "upcoming" ? "Upcoming appointments" : S.tab === "documents" ? "Visits without documents" : S.date === api.DAY ? "Today’s appointments" : dateLabel(S.date, true)}</h2><p>${S.tab === "documents" ? "Completed visits with no active documents. Some visits may not need an upload." : "Confirmed bookings from the patient app"}</p></div><small>${all.length} appointments</small></div>${rows.length ? `<table class="appointment-table"><thead><tr><th>TIME</th><th>PATIENT</th><th class="doctor-column">DOCTOR & DEPARTMENT</th><th>VISIT & PAYMENT</th><th>NEXT STEP</th>${api.allowed("documents") ? "<th>DOCUMENTS</th>" : ""}</tr></thead><tbody>${appointmentRows(rows)}</tbody></table>` : empty("No appointments in this view", "Try a different date or clear the search and filters.", '<button class="button" data-action="clear-filters">Clear filters</button>')}<div class="table-footer"><span>${all.length ? `${(S.page - 1) * 6 + 1}–${Math.min(S.page * 6, all.length)} of ${all.length}` : "0"} appointments · IST</span><div class="pager"><button aria-label="Previous page" data-page="-1" ${S.page === 1 ? "disabled" : ""}>‹</button><span>Page ${S.page} of ${pages}</span><button aria-label="Next page" data-page="1" ${S.page === pages ? "disabled" : ""}>›</button></div></div>`;
   }
   const reception = window.createReceptionViews({
     S,
@@ -364,7 +394,7 @@
     );
   }
   function policyMarkup() {
-    return `<h2>Privacy, conduct & account access</h2><p class="section-intro">Draft product guidance for this prototype. Final operational policies must be supplied and approved before launch.</p><div class="policy"><h3>Patient records</h3><p>Use records only for authorised work. A booking, phone number or QR code does not automatically grant access to a patient’s complete history. Access and downloads must be traceable.</p></div><div class="policy"><h3>Respectful patient support</h3><p>Treat patients respectfully. Keep medical information private and raise concerns through the appropriate hospital or platform support channel.</p></div><div class="policy"><h3>Individual staff accounts</h3><p>Do not share credentials. In production, each staff member’s permissions and hospital scope must be enforced by the shared backend. Each account opens its assigned workspace.</p></div><div class="policy"><h3>Demo data on this device</h3><p>Use fictional information only. Appointment changes are saved in local storage; uploaded files are stored in this browser. Nothing is delivered to patients. Resetting the demo removes this version’s local records and files.</p></div><p class="policy-version">Draft version 0.1 · 3 November 2026 · Not a final hospital policy</p><button class="button danger" data-action="reset">Reset demo data</button>`;
+    return `<h2>Privacy, conduct & account access</h2><p class="section-intro">Draft product guidance for this prototype. Final operational policies must be supplied and approved before launch.</p><div class="policy"><h3>Patient records</h3><p>Use records only for authorised work. A booking, phone number or QR code does not automatically grant access to a patient’s complete history. Access and downloads must be traceable.</p></div><div class="policy"><h3>Respectful patient support</h3><p>Treat patients respectfully. Keep medical information private and raise concerns through the appropriate hospital or platform support channel.</p></div><div class="policy"><h3>Individual staff accounts</h3><p>Do not share credentials. In production, each staff member’s permissions and hospital scope must be enforced by the shared backend. Each account opens its assigned workspace.</p></div><div class="policy"><h3>Demo data on this device</h3><p>Use fictional information only. Appointment changes are saved in local storage; uploaded files are stored in this browser. Nothing is delivered to patients. Resetting the demo removes this version’s local records and files.</p></div><p class="policy-version">Draft version 0.1 · 3 November 2026 · Not a final hospital policy</p>${api.workspaceKey() === "project-health-hospital-v2" ? '<button class="button danger" data-action="reset">Reset demo data</button>' : ""}`;
   }
   function renderSettings() {
     const tabs = manager()
@@ -389,7 +419,7 @@
     if (tab === "doctors")
       body = `<div class="subheading" style="margin-top:0"><h2>Doctors at this hospital</h2><button class="button primary" data-action="add-doctor">${icon("plus")}Add doctor</button></div><p class="section-intro">Doctor profiles identify who provides the consultation. Adding a doctor does not create a portal login.</p>${S.data.providers.map((d) => `<div class="settings-row"><div class="doctor-line"><span class="doctor-icon">${icon("users")}</span><div><strong>${esc(d.name)}</strong><small>${esc(d.department)}</small></div></div>${badge("online", "Bookable profile")}</div>`).join("")}`;
     if (tab === "team")
-      body = `<div class="subheading" style="margin-top:0"><h2>Team access</h2><button class="button primary" data-action="add-team">${icon("plus")}Prepare invitation</button></div><p class="section-intro">Individual accounts make important actions traceable. Invitations are drafts only in this prototype.</p>${S.data.team.map((m) => `<div class="settings-row"><div><strong>${esc(m.name)}</strong><small>${esc(m.role)} · ${esc(f.branch)}</small></div><small class="muted">${esc(m.status)}</small></div>`).join("")}<div class="policy"><h3>Role preview</h3><p>Front desk: appointments, visit updates, cash receipts, visit uploads, pausing bookings and support.<br>Administrator: all front-desk functions, schedule editing, reports, settlements, cash/visit corrections and hospital settings.</p></div>`;
+      body = `<div class="subheading" style="margin-top:0"><h2>Team access</h2><button class="button primary" data-action="add-team">${icon("plus")}Create staff account</button></div><p class="section-intro">Create a login ID and initial password for each staff member. They choose their own password at first sign-in. Accounts work on this device in the local preview.</p>${S.data.team.map((m) => `<div class="settings-row"><div><strong>${esc(m.name)}</strong><small>${esc(m.role)} · ${esc(f.branch)}</small><small>Login ID: ${esc(m.loginId || m.email || "Not created")}</small></div><small class="muted">${esc(m.status)}</small></div>`).join("")}<div class="policy"><h3>Role preview</h3><p>Front desk: appointments, visit updates, cash receipts, visit uploads, pausing bookings and support.<br>Administrator: all front-desk functions, schedule editing, reports, settlements, cash/visit corrections and hospital settings.</p></div>`;
     if (tab === "rules")
       body = `<h2>Operating rules for this demo</h2><p class="section-intro">These are provisional choices for reviewing the interface, not final business rules.</p>${[
         [
@@ -406,7 +436,7 @@
         ],
         [
           "Payments",
-          "Exact consultation fee only. Online confirmation is system-owned. Cash corrections void a mistaken entry and never imply a refund.",
+          "₹20 platform fee per paid cash or online appointment. Cash fees are paid by the hospital; online fees are deducted before daily transfers at 11:00–11:30 PM IST. Patient receipts remain separate from settlement payments.",
         ],
         [
           "Medical records",
@@ -414,7 +444,7 @@
         ],
         [
           "Still to agree",
-          "Appointment time versus arrival window; cancellation, no-show and rescheduling rules; refunds; settlement cut-offs; final staff permissions; patient authorisation and QR sharing.",
+          "Appointment time versus arrival window; cancellation, no-show and rescheduling rules; refunds; final staff permissions; patient authorisation and QR sharing.",
         ],
       ]
         .map(([h, p]) => `<div class="policy"><h3>${h}</h3><p>${p}</p></div>`)
@@ -483,7 +513,7 @@
         )}</dl><div class="action-summary"><div><strong>${a.visit === "not-arrived" ? "Verify the patient at reception" : a.visit === "arrived" ? "Has the consultation finished?" : "Consultation marked complete"}</strong><p>${a.visit === "not-arrived" ? "Check the patient, doctor, date and payment before recording arrival." : a.visit === "arrived" ? "Update this only after the hospital confirms the patient has seen the doctor." : "Payment and documents remain separate. Add reports later when available."}</p></div>${a.visit !== "completed" ? `<button class="button ${a.visit === "arrived" ? "teal" : "primary"}" data-action="visit-next" ${a.date > api.DAY ? "disabled" : ""}>${a.visit === "not-arrived" ? "Check in" : "Mark visit complete"}</button>` : api.allowed("documents") ? '<button class="button primary" data-detail-tab="documents">Visit documents</button>' : ""}</div>${a.date > api.DAY ? '<p class="definition">Check-in becomes available on the appointment date. This demo is set to 3 November 2026.</p>' : ""}${manager() ? '<div class="button-row" style="margin-top:16px"><button class="text-button" data-action="correct-visit">Correct a visit update</button></div>' : ""}<div class="subheading"><h3>Need to change this appointment?</h3><button class="text-button" data-support-ref="${a.reference}">Ask support</button></div><p class="definition">Cancellation, no-show and rescheduling rules still need agreement. The demo keeps the confirmed appointment intact while staff prepare a support request.</p>`;
     }
     if (S.detailTab === "payments") {
-      body = `<div class="action-summary"><div><span class="eyebrow">CONSULTATION FEE</span><strong class="amount-big">${money(a.fee)}</strong>${badge(pay, payNames[pay])}</div>${!["cash", "online"].includes(pay) && api.allowed("cash") ? '<button class="button primary" data-action="record-cash">Record cash received</button>' : ["cash", "online"].includes(pay) ? '<span class="muted">Payment already recorded</span>' : ""}</div><p class="definition">${pay === "online" ? "Online payment is confirmed by the payment system. Reception cannot manually mark it paid online." : pay === "cash" ? "Cash is included in offline collections. It is never part of platform settlements." : pay === "failed" ? "The online attempt failed. Verify whether another payment succeeded before accepting cash." : "Pending includes patients who selected payment at the hospital."}</p><div class="subheading"><h3>Payment history</h3>${manager() && pay === "cash" ? '<button class="text-button" data-action="void-cash">Correct cash entry</button>' : ""}</div>${
+      body = `<div class="action-summary"><div><span class="eyebrow">CONSULTATION FEE</span><strong class="amount-big">${money(a.fee)}</strong>${badge(pay, payNames[pay])}</div>${!["cash", "online"].includes(pay) && api.allowed("cash") ? '<button class="button primary" data-action="record-cash">Record cash received</button>' : ["cash", "online"].includes(pay) ? '<span class="muted">Payment already recorded</span>' : ""}</div><p class="definition">${pay === "online" ? "Online payment is confirmed by the payment system. Reception cannot manually mark it paid online." : pay === "cash" ? "Cash stays with the hospital. A ₹20 platform fee is payable to Project Health for this paid appointment." : pay === "failed" ? "The online attempt failed. Verify whether another payment succeeded before accepting cash." : "Pending includes patients who selected payment at the hospital."}</p><div class="subheading"><h3>Payment history</h3>${manager() && pay === "cash" ? '<button class="text-button" data-action="void-cash">Correct cash entry</button>' : ""}</div>${
         a.payments.length
           ? a.payments
               .slice()
@@ -497,7 +527,7 @@
               "No payment recorded",
               "Record cash only when the hospital has actually received it.",
             )
-      }<p class="definition">Refunds, partial payments and direct hospital UPI/card payments are not simulated. A cash correction fixes a mistaken entry; it does not return money.</p>`;
+      }<p class="definition">Partial settlement of hospital platform fees is available in Payments & settlements. Partial patient consultation payments, refunds and direct hospital UPI/card payments are not simulated. A cash correction fixes a mistaken entry; it does not return money.</p>`;
     }
     if (S.detailTab === "documents") {
       body =
@@ -526,7 +556,7 @@
         .join("")}`;
     if (S.detailTab === "access") body = accessMarkup(a);
     $("#appointmentDialog").innerHTML =
-      `<div class="dialog-header"><div><span class="eyebrow">APPOINTMENT WORKSPACE</span><h2 id="appointmentTitle">${a.reference}</h2><p>${dateLabel(a.date, true)} · ${timeLabel(a.time)} IST</p></div><button class="icon-button" data-close="appointment" aria-label="Close appointment">${icon("close")}</button></div><div class="appointment-identity"><div class="identity-main"><span class="patient-initial">${esc(initials(a.patient))}</span><div><h3>${esc(a.patient)}</h3><small>${esc(d.name)} · ${esc(d.department)}</small></div></div><div class="status-stack">${badge(a.visit, visitNames[a.visit])}${badge(pay, payNames[pay])}</div></div><div class="appointment-tabs" aria-label="Appointment sections">${tabs.map(([k, v]) => `<button data-detail-tab="${k}" class="${S.detailTab === k ? "active" : ""}" aria-pressed="${S.detailTab === k}">${v}</button>`).join("")}</div><div class="dialog-content">${body}</div><div class="dialog-actions"><button class="button" data-support-ref="${a.reference}">Get help with this visit</button><button class="button" data-close="appointment">Close</button></div>`;
+      `<div class="dialog-header"><div class="heading-with-back"><button class="icon-button back-button" data-close="appointment" aria-label="Back to appointment list" title="Back to appointment list">${icon("back")}</button><div><span class="eyebrow">APPOINTMENT WORKSPACE</span><h2 id="appointmentTitle">${a.reference}</h2><p>${dateLabel(a.date, true)} · ${timeLabel(a.time)} IST</p></div></div></div><div class="appointment-identity"><div class="identity-main"><span class="patient-initial">${esc(initials(a.patient))}</span><div><h3>${esc(a.patient)}</h3><small>${esc(d.name)} · ${esc(d.department)}</small></div></div><div class="status-stack">${badge(a.visit, visitNames[a.visit])}${badge(pay, payNames[pay])}</div></div><div class="appointment-tabs" aria-label="Appointment sections">${tabs.map(([k, v]) => `<button data-detail-tab="${k}" class="${S.detailTab === k ? "active" : ""}" aria-pressed="${S.detailTab === k}">${v}</button>`).join("")}</div><div class="dialog-content">${body}</div><div class="dialog-actions"><button class="button" data-support-ref="${a.reference}">Get help with this visit</button><button class="button" data-close="appointment">Close</button></div>`;
   }
   function accessMarkup(a) {
     const valid =
@@ -564,7 +594,7 @@
     clearPreview();
     actionSubmit = submit;
     $("#actionDialog").innerHTML =
-      `<form id="actionForm"><div class="dialog-header"><div><span class="eyebrow">REVIEW & CONFIRM</span><h2 id="actionTitle">${title}</h2></div><button class="icon-button" type="button" data-close="action" aria-label="Close action">${icon("close")}</button></div><div class="dialog-content">${body}<div class="error-text" id="actionError" role="alert" hidden></div></div><div class="dialog-actions"><button class="button" type="button" data-close="action">${submit ? "Cancel" : "Close"}</button>${submit ? `<button class="button primary" id="actionSubmit" type="submit">${label}</button>` : ""}</div></form>`;
+      `<form id="actionForm"><div class="dialog-header"><div class="heading-with-back"><button class="icon-button back-button" type="button" data-close="action" aria-label="Back to previous screen" title="Back to previous screen">${icon("back")}</button><div><span class="eyebrow">REVIEW & CONFIRM</span><h2 id="actionTitle">${title}</h2></div></div></div><div class="dialog-content">${body}<div class="error-text" id="actionError" role="alert" hidden></div></div><div class="dialog-actions"><button class="button" type="button" data-close="action">${submit ? "Cancel" : "Close"}</button>${submit ? `<button class="button primary" id="actionSubmit" type="submit">${label}</button>` : ""}</div></form>`;
     if (!$("#actionDialog").open) $("#actionDialog").showModal();
   }
   function reasonField(label = "Reason for correction") {
@@ -601,11 +631,16 @@
   }
   function sessionModal(id) {
     if (!api.allowed("schedule")) return;
+    if (!S.data.providers.some((d) => d.active)) {
+      toast("Add an active doctor profile before creating a session.");
+      if (manager()) navigate("settings", { settingsTab: "doctors" });
+      return;
+    }
     const s = S.data.sessions.find((s) => s.id === id),
       count = s ? api.booked(S.data, s.id) : 0;
     actionModal(
       s ? "Edit doctor session" : "Add a doctor session",
-      `${count ? notice(`${count} appointments already use this session. Doctor, date and times are protected; you can change capacity.`) : '<p class="section-intro">Reserve places for patients booking through Project Health.</p>'}<div class="form-grid"><label class="field span-2">Doctor<select name="doctorId" ${count ? "disabled" : ""}>${providerOptions(s?.doctorId || S.data.providers[0].id, false)}</select></label><label class="field">Date<input name="date" type="date" value="${s?.date || api.DAY}" min="${api.DAY}" required ${count ? "disabled" : ""}></label><label class="field">Platform booking limit<input name="capacity" type="number" value="${s?.capacity || 8}" min="${Math.max(1, count)}" max="200" step="1" required></label><label class="field">Start time<input name="start" type="time" value="${s?.start || "09:00"}" required ${count ? "disabled" : ""}></label><label class="field">End time<input name="end" type="time" value="${s?.end || "13:00"}" required ${count ? "disabled" : ""}></label></div>`,
+      `${count ? notice(`${count} appointments already use this session. Doctor, date and times are protected; you can change capacity.`) : '<p class="section-intro">Reserve places for patients booking through Project Health.</p>'}<div class="form-grid"><label class="field span-2">Doctor<select name="doctorId" ${count ? "disabled" : ""}>${providerOptions(s?.doctorId || S.data.providers.find((d) => d.active)?.id, false)}</select></label><label class="field">Date<input name="date" type="date" value="${s?.date || api.DAY}" min="${api.DAY}" required ${count ? "disabled" : ""}></label><label class="field">Platform booking limit<input name="capacity" type="number" value="${s?.capacity || 8}" min="${Math.max(1, count)}" max="200" step="1" required></label><label class="field">Start time<input name="start" type="time" value="${s?.start || "09:00"}" required ${count ? "disabled" : ""}></label><label class="field">End time<input name="end" type="time" value="${s?.end || "13:00"}" required ${count ? "disabled" : ""}></label></div>`,
       "Save session",
       async (fd) => {
         const data = Object.fromEntries(fd);
@@ -805,12 +840,12 @@
       );
     if (action === "add-team" && manager())
       actionModal(
-        "Prepare a staff invitation",
-        '<div class="form-grid"><label class="field span-2">Full name<input name="name" required maxlength="100"></label><label class="field span-2">Work email<input name="email" type="email" required maxlength="150"></label><label class="field span-2">Role<select name="role"><option value="frontdesk">Front desk</option><option value="manager">Hospital administrator</option></select></label></div><p class="definition">Saved as a local draft. No email is sent and no actual account is created.</p>',
-        "Save invitation draft",
+        "Create a staff account",
+        '<div class="form-grid"><label class="field span-2">Full name<input name="name" required maxlength="100" autocomplete="off"></label><label class="field span-2">Work email<input name="email" type="email" required maxlength="150" autocomplete="off"></label><label class="field span-2">Role<select name="role"><option value="frontdesk">Front desk</option><option value="manager">Hospital administrator</option></select><small>Front desk handles daily visits. Administrators also manage staff and hospital settings.</small></label><label class="field span-2">Choose a login ID<input name="loginId" required minlength="3" maxlength="80" autocomplete="off" autocapitalize="none" spellcheck="false"><small>3–80 characters: letters, numbers, dots, underscores, +, - or @.</small></label><label class="field">Initial password<input name="password" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label><label class="field">Confirm password<input name="confirmPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label></div><p class="definition">Share the login ID and initial password directly with this staff member. They must change the password at first sign-in. Saved locally; no email is sent.</p>',
+        "Create staff account",
         async (fd) => {
-          await api.addTeam(Object.fromEntries(fd));
-          return "Invitation draft saved. No invitation was sent.";
+          const member = await api.addTeam(Object.fromEntries(fd));
+          return "Staff account created locally. Login ID: " + member.loginId;
         },
       );
     if (action === "export-payments") exportPayments();
@@ -902,6 +937,7 @@
     api,
     esc,
     async enter(member) {
+      pageHistory.length = 0;
       S.role = api.selectStaff(member.id);
       Object.assign(S, {
         view: manager() ? "overview" : "appointments",
@@ -920,6 +956,8 @@
         scheduleDoctor: "all",
         scheduleDate: "",
         paymentTab: "collections",
+        settlementId: null,
+        settlementSection: "summary",
         grant: null,
         accessDenied: null,
       });
@@ -970,7 +1008,14 @@
   document.addEventListener("click", async (event) => {
     const b = event.target.closest("button");
     if (!b || b.disabled) return;
-    if (b.dataset.nav) navigate(b.dataset.nav);
+    if (b.hasAttribute("data-page-back")) goBack();
+    if (b.dataset.nav)
+      navigate(
+        b.dataset.nav,
+        b.dataset.nav === "payments"
+          ? { settlementId: null, settlementSection: "summary" }
+          : {},
+      );
     if (b.dataset.tab) {
       S.tab = b.dataset.tab;
       S.page = 1;
@@ -978,7 +1023,7 @@
       render();
     }
     if (b.dataset.metric) {
-      S.view = "appointments";
+      if (S.view !== "appointments") navigate("appointments");
       S.tab = "today";
       S.date = api.DAY;
       S.status = b.dataset.metric;
@@ -1029,12 +1074,14 @@
         ?.focus();
     }
     if (b.dataset.paymentTab) {
-      S.paymentTab = b.dataset.paymentTab;
-      render();
+      navigate(S.view, {
+        paymentTab: b.dataset.paymentTab,
+        settlementId: null,
+        settlementSection: "summary",
+      });
     }
     if (b.dataset.settingsTab) {
-      S.settingsTab = b.dataset.settingsTab;
-      render();
+      navigate(S.view, { settingsTab: b.dataset.settingsTab });
     }
     if (b.dataset.close) {
       $(
@@ -1045,8 +1092,10 @@
       ).close();
     }
     if (b.dataset.setup) {
-      S.settingsTab = b.dataset.setup;
-      navigate(b.dataset.setup === "schedule" ? "schedules" : "settings");
+      navigate(
+        b.dataset.setup === "schedule" ? "schedules" : "settings",
+        b.dataset.setup === "schedule" ? {} : { settingsTab: b.dataset.setup },
+      );
     }
     if (b.dataset.finishSetup) {
       await api.finishSetup();
@@ -1248,7 +1297,7 @@
     }
   });
   window.addEventListener("storage", (event) => {
-    if (event.key === "project-health-hospital-v2")
+    if (event.key === api.workspaceKey())
       toast(
         "Demo data changed in another tab. Reload this page before making another update.",
       );
@@ -1257,8 +1306,6 @@
   api
     .getData()
     .then(async (data) => {
-      $("#accessHospital").textContent = data.facility.name;
-      $("#accessBranch").textContent = data.facility.branch;
       await access.restore();
     })
     .catch((e) => {

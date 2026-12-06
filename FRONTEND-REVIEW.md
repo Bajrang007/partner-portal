@@ -1,13 +1,14 @@
 # Hospital frontend completeness review
 
-Reviewed 11 November 2026. This is a source-to-implementation audit, not a production-readiness certificate.
+Original review 11 November 2026. Payments and access entries updated 6 December 2026. This is a source-to-implementation audit, not a production-readiness certificate.
 
 ## Which requirements govern this review?
 
 1. Original partner specification: `C:/Users/HP/Downloads/Untitled document (6).pdf`, especially hospital sections 6–23, interaction/quality sections 42–47, and definition of done.
 2. Original full-product blueprint: `C:/Users/HP/Downloads/Untitled document (7).pdf`, especially Part 5, Hospital Portal.
 3. Later operating specification: `C:/Users/HP/Downloads/Patient Appointments and Digital Medical History.docx`, especially Hospital Dashboard and Patient App Integration, sections 1–14; patient QR/printing requirements; internal employee read-only monitoring boundaries.
-4. The user's subsequent decisions: minimal hospital interface, no mandatory doctor dashboard, frontend only, shared backend later, no integration with PawPath.
+4. Payment specification: `C:/Users/HP/Downloads/Project_Health_Payments_and_Settlements.docx` (6 December 2026), covering ₹20 fees, partial cash fee payments, daily online net settlements and dated histories.
+5. The user's subsequent decisions: minimal hospital interface, no mandatory doctor dashboard, frontend only, shared backend later, no integration with PawPath.
 
 `Untitled document (5).pdf` was rechecked: its single page renders blank and supplies no readable requirements.
 
@@ -17,30 +18,30 @@ The original PDFs describe a much larger hospital-and-doctor product. The later 
 
 “Implemented” below means functional frontend with fictional local data. It never means connected to patients, banks or a production backend.
 
-| Requirement | Current frontend evidence | Status / remaining dependency |
-| --- | --- | --- |
-| Appointment arrives from patient application | Fictional confirmed bookings in Appointments | UI implemented; actual booking delivery needs API |
-| Patient verification fields | Appointment ID, patient ID/name, recorded age/gender/location/contact, doctor/department/date/time | Implemented |
-| Search and filters | Name, patient/appointment reference, doctor search; independent doctor, department, visit and payment filters; sorting, pagination and all-date history | Implemented; expanded in this review |
-| Arrival and consultation status | Not arrived → Arrived → Consultation completed; duplicate/invalid transition guards; reasoned corrections | Implemented; three-state model follows later document |
-| Schedule dates, hours and capacity | Create/edit dates and times, doctor filter, date filter, overlap checks, distinct booked/completed counts | Implemented |
-| Schedule changes affect existing bookings | Booked-session doctor/time protected; pause reason; linked booking inspection; reopening controls | Implemented within conservative current rules; replacement policy pending |
-| Prescription/report/hospital-bill/lab-bill uploads | Four categories, size/type/signature validation, previews, confirmation, local file persistence, download/withdrawal and activity history | Implemented; real upload and patient delivery need API |
-| Cash/online/pending/failed payments | Independent payment history; failed attempts preserved; duplicate cash collection prevented; cash correction distinct from refund | Implemented |
-| Administrator appointment summaries | Reporting presets and custom date range; mutually exclusive visit counts; paid/pending/failed counts | Implemented; expanded in this review |
-| Administrator financial summaries | Receipts by receipt date; online/cash/combined amounts; transferred amounts by transfer date | Implemented; expanded in this review |
-| Settlement information | Read-only sample transfers, amounts, status, reference and time; linked receipt breakdown; all-date balance explicitly separated from period flow | Implemented; actual scheduling/provider confirmation pending |
-| Transactions and report exports | Search, independent result filter, pagination, transaction detail and filtered CSV; doctor/department workload report | Implemented; expanded in this review |
-| Customer support | Callback/category/reference/description, local request list, detail and follow-up messages; clearly labelled simulated response | Implemented; phone/email require real contact configuration, delivery requires API |
-| Privacy/conduct/access policies | Versioned and dated draft guidance, role descriptions, no automatic cross-hospital history access | Frontend implemented; final approved policy text pending |
-| Individual staff access | Reception/admin role preview, invitation drafts, staff access updates/deactivation, protected current demo operator | Frontend simulation implemented; actual accounts and enforcement need backend |
-| Login/recovery/logout experience | Demo account modal, password visibility, validated sample login, recovery/reset form previews, end-session gate retained through tab reload | Frontend simulation implemented; no passwords stored or changed |
-| Doctor identity versus hospital relationship | Doctor IDs retained; hospital affiliation pause/activate with reason; pauses future sessions and preserves bookings | Scoped simulation implemented; shared affiliation identity contract still required |
-| Notifications | Privacy-conscious summaries, read/unread, mark all read, role-specific read state, related-record navigation | Implemented in this review; local activity only |
-| Hospital-wide activity | Actor, timestamp, resource, category, result and reason; search/date/staff/category filters; pagination and appointment links | Implemented in this review; server audit remains required |
-| Unsaved changes | Keep/discard confirmation before navigation, role switching, modal dismissal and support-detail transitions; browser unload warning | Implemented in this review |
-| Previous records / QR / PDF | Fictional sharing-reference validation, denied/granted/revoked preview, five-minute expiry and sample print/PDF layout; record access events logged locally | Frontend demonstration only; camera QR scanning, actual consent and medical PDF compilation are not complete |
-| Responsive interaction | Desktop, short-height sidebar, mobile 360/390 px, native dialog keyboard focus, labels and empty/error messages | Checked in browser |
+| Requirement                                        | Current frontend evidence                                                                                                                                   | Status / remaining dependency                                                                                |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Appointment arrives from patient application       | Fictional confirmed bookings in Appointments                                                                                                                | UI implemented; actual booking delivery needs API                                                            |
+| Patient verification fields                        | Appointment ID, patient ID/name, recorded age/gender/location/contact, doctor/department/date/time                                                          | Implemented                                                                                                  |
+| Search and filters                                 | Name, patient/appointment reference, doctor search; independent doctor, department, visit and payment filters; sorting, pagination and all-date history     | Implemented; expanded in this review                                                                         |
+| Arrival and consultation status                    | Not arrived → Arrived → Consultation completed; duplicate/invalid transition guards; reasoned corrections                                                   | Implemented; three-state model follows later document                                                        |
+| Schedule dates, hours and capacity                 | Create/edit dates and times, doctor filter, date filter, overlap checks, distinct booked/completed counts                                                   | Implemented                                                                                                  |
+| Schedule changes affect existing bookings          | Booked-session doctor/time protected; pause reason; linked booking inspection; reopening controls                                                           | Implemented within conservative current rules; replacement policy pending                                    |
+| Prescription/report/hospital-bill/lab-bill uploads | Four categories, size/type/signature validation, previews, confirmation, local file persistence, download/withdrawal and activity history                   | Implemented; real upload and patient delivery need API                                                       |
+| Cash/online/pending/failed payments                | Independent payment history; failed attempts preserved; duplicate cash collection prevented; cash correction distinct from refund                           | Implemented                                                                                                  |
+| Administrator appointment summaries                | Reporting presets and custom date range; mutually exclusive visit counts; paid/pending/failed counts                                                        | Implemented; expanded in this review                                                                         |
+| Administrator financial summaries                  | Receipts by receipt date; online/cash/combined amounts; transferred amounts by transfer date                                                                | Implemented; expanded in this review                                                                         |
+| Settlement information                             | ₹20 cash/online fees, partial cash QR preview, daily online net transfers, five settlement statuses, appointment drilldown and separate dated histories/CSV | Implemented; actual scheduling/provider confirmation pending                                                 |
+| Transactions and report exports                    | Search, independent result filter, pagination, transaction detail and filtered CSV; doctor/department workload report                                       | Implemented; expanded in this review                                                                         |
+| Customer support                                   | Callback/category/reference/description, local request list, detail and follow-up messages; clearly labelled simulated response                             | Implemented; phone/email require real contact configuration, delivery requires API                           |
+| Privacy/conduct/access policies                    | Versioned and dated draft guidance, role descriptions, no automatic cross-hospital history access                                                           | Frontend implemented; final approved policy text pending                                                     |
+| Individual staff access                            | Hospital-created administrator/staff credentials, first-login password change, staff access updates/deactivation and protected current operator             | Frontend simulation implemented; actual accounts and enforcement need backend                                |
+| Login/recovery/logout experience                   | Demo account modal, password visibility, validated sample login, recovery/reset form previews, end-session gate retained through tab reload                 | Local account preview implemented; chosen passwords stored as salted hashes, no production authentication    |
+| Doctor identity versus hospital relationship       | Doctor IDs retained; hospital affiliation pause/activate with reason; pauses future sessions and preserves bookings                                         | Scoped simulation implemented; shared affiliation identity contract still required                           |
+| Notifications                                      | Privacy-conscious summaries, read/unread, mark all read, role-specific read state, related-record navigation                                                | Implemented in this review; local activity only                                                              |
+| Hospital-wide activity                             | Actor, timestamp, resource, category, result and reason; search/date/staff/category filters; pagination and appointment links                               | Implemented in this review; server audit remains required                                                    |
+| Unsaved changes                                    | Keep/discard confirmation before navigation, role switching, modal dismissal and support-detail transitions; browser unload warning                         | Implemented in this review                                                                                   |
+| Previous records / QR / PDF                        | Fictional sharing-reference validation, denied/granted/revoked preview, five-minute expiry and sample print/PDF layout; record access events logged locally | Frontend demonstration only; camera QR scanning, actual consent and medical PDF compilation are not complete |
+| Responsive interaction                             | Desktop, short-height sidebar, mobile 360/390 px, native dialog keyboard focus, labels and empty/error messages                                             | Checked in browser                                                                                           |
 
 ## Deliberately not reintroduced from the older PDFs
 
@@ -50,9 +51,9 @@ These are not silently marked “complete.” They are larger or conflicting req
 - Full queue/token management, on-hold/left-without-consultation, clinical priority, and exact waiting estimates: later document uses three reception-operated visit states. Queue operating rules are not agreed.
 - Verified no-shows, patient cancellations and replacement-appointment rescheduling: later document explicitly carries these decisions forward. Existing appointments remain protected, with contextual support available.
 - Independent branch/department CRUD, seven demo roles and department-scoped permissions: not established in the later two-role hospital operating specification. Current scope is one demo hospital branch with department-linked doctors.
-- Complete hospital profile onboarding/verification forms and registration document workflows: onboarding belongs to the internal employee product. Hospital identity/branch information stays controlled.
+- Production verification and registration document workflows remain backend/internal-employee work. The hospital can preview registration, create its administrator account and wait for simulated approval locally.
 - Recurring slot engine, configurable breaks, leave calendar and exact slot-duration generation: session-level dates/hours/capacity are implemented; slot allocation remains a shared product/backend decision.
-- Refund, dispute and deduction processing and a promised 12-hour settlement schedule: rules remain unresolved. No refund or transfer is fabricated by a reception action.
+- Refunds, disputes and cash-correction overpayment reconciliation need product/backend rules. The latest document now defines the ₹20 fee and 11:00–11:30 PM IST online settlement window. The frontend displays these rules; no bank transfer or scheduler runs locally.
 - Doctor summaries and pharmacy/medicine bills: included in the patient vision, but not assigned to a hospital upload owner in the later document. Reception is not asked to author clinical summaries.
 
 ## Technical handoff limits
