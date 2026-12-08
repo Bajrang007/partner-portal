@@ -321,6 +321,17 @@
     dateLabel,
     empty,
   });
+  const doctorWorkspace = window.createDoctorWorkspace({
+    api,
+    S,
+    esc,
+    icon,
+    dateLabel,
+    timeLabel,
+    money,
+    refresh,
+    toast,
+  });
   function renderSchedules() {
     const sessions = S.data.sessions
       .filter(
@@ -351,7 +362,7 @@
               done = S.data.appointments.filter(
                 (a) => a.sessionId === s.id && a.visit === "completed",
               ).length;
-            return `<section class="card session-card" data-session="${s.id}"><div class="session-top"><div class="doctor-line"><span class="doctor-icon">${icon("users")}</span><div><strong>${esc(d.name)}</strong><small>${esc(d.department)}</small></div></div>${badge(s.open ? "online" : "paused", s.open ? (booked >= s.capacity ? "Fully booked" : "Bookings open") : "Bookings paused")}</div><div class="session-date">${icon("calendar")}${dateLabel(s.date, true)} · ${timeLabel(s.start)}–${timeLabel(s.end)}</div><div class="session-stats"><div><strong>${s.capacity}</strong><small>Platform capacity</small></div><div><strong>${booked}</strong><small>Booked</small></div><div><strong>${done}</strong><small>Completed</small></div></div><div class="progress" aria-label="${booked} of ${s.capacity} places booked"><span style="width:${Math.min(100, (booked / s.capacity) * 100)}%"></span></div><div class="session-bottom"><small>${s.open ? `${Math.max(0, s.capacity - booked)} places available` : "New bookings paused"}</small><div class="button-row">${api.allowed("schedule") ? `<button class="button small" data-edit-session="${s.id}">Edit session</button>` : ""}${api.allowed("schedule") ? `<button class="button small ${s.open ? "" : "primary"}" data-toggle-session="${s.id}">${s.open ? "Pause bookings" : "Reopen bookings"}</button>` : ""}</div></div></section>`;
+            return `<section class="card session-card" data-session="${s.id}"><div class="session-top">${doctorWorkspace.link(d)}${badge(s.open ? "online" : "paused", s.open ? (booked >= s.capacity ? "Fully booked" : "Bookings open") : "Bookings paused")}</div>${doctorWorkspace.availabilityLabel(s) ? `<div class="session-availability">${icon("info")}${esc(doctorWorkspace.availabilityLabel(s))}</div>` : ""}<div class="session-date">${icon("calendar")}${dateLabel(s.date, true)} · ${timeLabel(s.start)}–${timeLabel(s.end)}</div><div class="session-stats"><div><strong>${s.capacity}</strong><small>Platform capacity</small></div><div><strong>${booked}</strong><small>Booked</small></div><div><strong>${done}</strong><small>Completed</small></div></div><div class="progress" aria-label="${booked} of ${s.capacity} places booked"><span style="width:${Math.min(100, (booked / s.capacity) * 100)}%"></span></div><div class="session-bottom"><small>${s.open ? `${Math.max(0, s.capacity - booked)} places available` : "New bookings paused"}</small><div class="button-row">${api.allowed("schedule") ? `<button class="button small" data-edit-session="${s.id}">Edit session</button>` : ""}${api.allowed("schedule") ? `<button class="button small ${s.open ? "" : "primary"}" data-toggle-session="${s.id}">${s.open ? "Pause bookings" : "Reopen bookings"}</button>` : s.open && api.allowed("visit") ? `<button class="button small" data-doctor-pause="${s.id}">Pause bookings</button>` : ""}</div></div></section>`;
           })
           .join("") ||
         empty(
@@ -417,7 +428,7 @@
     if (tab === "instructions")
       body = `<h2>Patient arrival instructions</h2><p class="section-intro">Patients read these in the app after booking. Your hospital maintains them here once. This field is optional.</p><form id="instructionsForm"><label class="field">Where should patients go on arrival?<textarea id="instructionsInput" name="instructions" maxlength="600" placeholder="e.g. Visit the ground-floor reception with your appointment ID.">${esc(f.instructions)}</textarea><small>Directions, reception location or documents to bring. Maximum 600 characters.</small></label><div class="subheading"><h3>Patient app preview</h3><small class="muted">Illustration only</small></div><div class="patient-preview"><strong>Before your visit</strong><p id="instructionsPreview">${esc(f.instructions || "No arrival instructions. This section would be hidden in the patient app.")}</p></div><div id="settingsError" class="error-text" role="alert" hidden></div><button class="button primary" style="margin-top:20px">Save instructions</button></form>`;
     if (tab === "doctors")
-      body = `<div class="subheading" style="margin-top:0"><h2>Doctors at this hospital</h2><button class="button primary" data-action="add-doctor">${icon("plus")}Add doctor</button></div><p class="section-intro">Doctor profiles identify who provides the consultation. Adding a doctor does not create a portal login.</p>${S.data.providers.map((d) => `<div class="settings-row"><div class="doctor-line"><span class="doctor-icon">${icon("users")}</span><div><strong>${esc(d.name)}</strong><small>${esc(d.department)}</small></div></div>${badge("online", "Bookable profile")}</div>`).join("")}`;
+      body = `<div class="subheading" style="margin-top:0"><h2>Doctors at this hospital</h2><button class="button primary" data-action="add-doctor">${icon("plus")}Add doctor</button></div><p class="section-intro">Doctor profiles identify who provides the consultation. Adding a doctor does not create a portal login.</p>${S.data.providers.map((d) => `<div class="settings-row">${doctorWorkspace.link(d)}${badge("online", "Bookable profile")}</div>`).join("")}`;
     if (tab === "team")
       body = `<div class="subheading" style="margin-top:0"><h2>Team access</h2><button class="button primary" data-action="add-team">${icon("plus")}Create staff account</button></div><p class="section-intro">Create a login ID and initial password for each staff member. They choose their own password at first sign-in. Accounts work on this device in the local preview.</p>${S.data.team.map((m) => `<div class="settings-row"><div><strong>${esc(m.name)}</strong><small>${esc(m.role)} · ${esc(f.branch)}</small><small>Login ID: ${esc(m.loginId || m.email || "Not created")}</small></div><small class="muted">${esc(m.status)}</small></div>`).join("")}<div class="policy"><h3>Role preview</h3><p>Front desk: appointments, visit updates, cash receipts, visit uploads, pausing bookings and support.<br>Administrator: all front-desk functions, schedule editing, reports, settlements, cash/visit corrections and hospital settings.</p></div>`;
     if (tab === "rules")
@@ -432,7 +443,7 @@
         ],
         [
           "Session changes",
-          "Sessions with bookings keep their doctor, date and times. Staff can pause new bookings; existing bookings stay. Contact support for coordinated changes.",
+          "Booked session date/time changes require administrator review and recorded patient agreement. Original schedules and payments are preserved. Availability reports pause new bookings without cancelling existing visits.",
         ],
         [
           "Payments",
@@ -636,20 +647,7 @@
       if (manager()) navigate("settings", { settingsTab: "doctors" });
       return;
     }
-    const s = S.data.sessions.find((s) => s.id === id),
-      count = s ? api.booked(S.data, s.id) : 0;
-    actionModal(
-      s ? "Edit doctor session" : "Add a doctor session",
-      `${count ? notice(`${count} appointments already use this session. Doctor, date and times are protected; you can change capacity.`) : '<p class="section-intro">Reserve places for patients booking through Project Health.</p>'}<div class="form-grid"><label class="field span-2">Doctor<select name="doctorId" ${count ? "disabled" : ""}>${providerOptions(s?.doctorId || S.data.providers.find((d) => d.active)?.id, false)}</select></label><label class="field">Date<input name="date" type="date" value="${s?.date || api.DAY}" min="${api.DAY}" required ${count ? "disabled" : ""}></label><label class="field">Platform booking limit<input name="capacity" type="number" value="${s?.capacity || 8}" min="${Math.max(1, count)}" max="200" step="1" required></label><label class="field">Start time<input name="start" type="time" value="${s?.start || "09:00"}" required ${count ? "disabled" : ""}></label><label class="field">End time<input name="end" type="time" value="${s?.end || "13:00"}" required ${count ? "disabled" : ""}></label></div>`,
-      "Save session",
-      async (fd) => {
-        const data = Object.fromEntries(fd);
-        if (count)
-          for (const k of ["doctorId", "date", "start", "end"]) data[k] = s[k];
-        await api.saveSession(data, id);
-        return "Session saved locally.";
-      },
-    );
+    doctorWorkspace.editSession(id);
   }
   function uploadModal() {
     const a = appt(S.selected);
@@ -828,16 +826,7 @@
     }
     if (action === "upload" && api.allowed("documents")) uploadModal();
     if (action === "add-session") sessionModal();
-    if (action === "add-doctor" && manager())
-      actionModal(
-        "Add a doctor profile",
-        '<div class="form-grid"><label class="field span-2">Doctor name<input name="name" required maxlength="100" placeholder="Dr. …"></label><label class="field span-2">Department<input name="department" required maxlength="100" placeholder="e.g. General medicine"></label></div><p class="definition">This adds a local bookable profile, not a login. Production profiles must use the shared doctor identity and hospital affiliation.</p>',
-        "Add doctor",
-        async (fd) => {
-          await api.addDoctor(Object.fromEntries(fd));
-          return "Doctor profile added locally. You can now add a session.";
-        },
-      );
+    if (action === "add-doctor" && manager()) doctorWorkspace.add();
     if (action === "add-team" && manager())
       actionModal(
         "Create a staff account",

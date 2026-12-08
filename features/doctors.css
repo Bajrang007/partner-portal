@@ -1,0 +1,259 @@
+.doctor-profile-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 4px;
+  color: var(--ink);
+  border-radius: 8px;
+  min-width: 0;
+}
+.doctor-profile-link:hover {
+  background: #edf4f7;
+}
+.doctor-profile-link strong {
+  display: block;
+  font-size: 0.9375rem;
+}
+.doctor-profile-link small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  margin-top: 4px;
+}
+.doctor-avatar {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  display: grid;
+  place-items: center;
+  background: #dfefe9;
+  color: #286556;
+  border: 1px solid #c8ded5;
+  border-radius: 50%;
+  overflow: hidden;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.doctor-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.doctor-avatar.large {
+  width: 96px;
+  height: 96px;
+  flex-basis: 96px;
+  font-size: 1.6rem;
+}
+.doctor-workspace {
+  width: 760px;
+  max-width: calc(100vw - 28px);
+  max-height: 92dvh;
+}
+.doctor-workspace .error-text:empty {
+  display: none;
+}
+.doctor-workspace .dialog-header {
+  align-items: flex-start;
+}
+.doctor-workspace .dialog-header > .icon-button {
+  flex-shrink: 0;
+}
+.doctor-workspace form {
+  display: grid;
+  gap: 20px;
+}
+.doctor-workspace .definition {
+  font-size: 0.875rem;
+  line-height: 1.8;
+}
+.doctor-workspace .field input {
+  min-width: 0;
+  width: 100%;
+}
+.doctor-workspace .check-field {
+  align-items: flex-start;
+}
+.doctor-profile-hero {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  margin-bottom: 28px;
+}
+.doctor-profile-hero h3 {
+  font-size: 1.6rem;
+}
+.doctor-profile-hero p {
+  color: var(--muted);
+  margin: 6px 0 10px;
+}
+.profile-photo-editor {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 18px;
+  background: #f4f8f9;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-bottom: 4px;
+}
+.photo-crop-preview {
+  width: 110px;
+  height: 110px;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  flex: 0 0 110px;
+  background: #dfefe9;
+  color: #286556;
+  font-size: 1.5rem;
+}
+.photo-crop-preview img {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+}
+.profile-photo-editor .field {
+  margin-bottom: 8px;
+}
+.profile-photo-editor > div:last-child {
+  min-width: 0;
+}
+.qualification-row {
+  display: grid;
+  grid-template-columns: 1fr 1.5fr 36px;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.doctor-education {
+  display: grid;
+  gap: 4px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+.doctor-education span {
+  color: var(--muted);
+}
+.doctor-patient-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 18px 0;
+  border-top: 1px solid var(--line);
+}
+.doctor-patient-row small {
+  display: block;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.doctor-patient-row .button {
+  flex-shrink: 0;
+}
+.change-comparison {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+.change-comparison > div {
+  display: grid;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 18px;
+}
+.change-comparison > div:last-child {
+  background: #eff7f4;
+  border-color: #c6ded3;
+}
+.change-comparison small {
+  color: var(--muted);
+}
+.availability-impact {
+  padding: 16px;
+  border: 1px solid #d8e5ed;
+  background: #f0f6fa;
+  border-radius: 10px;
+  font-size: 0.9375rem;
+}
+.availability-impact p {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.session-availability {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  background: #fff4e2;
+  color: #76521e;
+  border-radius: 8px;
+  margin: 16px 0;
+  font-size: 0.875rem;
+}
+.availability-followup {
+  margin-top: 14px;
+  width: 100%;
+}
+@media (max-width: 700px) {
+  .doctor-workspace {
+    max-width: calc(100vw - 16px);
+    max-height: 95dvh;
+  }
+  .profile-photo-editor {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+  .photo-crop-preview {
+    align-self: center;
+  }
+  .qualification-row {
+    grid-template-columns: 1fr 36px;
+  }
+  .qualification-row > .field:first-child {
+    grid-column: 1/-1;
+  }
+  .doctor-profile-hero {
+    gap: 16px;
+    align-items: flex-start;
+  }
+  .doctor-profile-hero h3 {
+    font-size: 1.25rem;
+  }
+  .doctor-avatar.large {
+    width: 72px;
+    height: 72px;
+    flex-basis: 72px;
+  }
+  .doctor-patient-row {
+    flex-direction: column;
+    gap: 12px;
+  }
+  .change-comparison {
+    grid-template-columns: 1fr;
+  }
+  .doctor-workspace .dialog-actions {
+    gap: 10px;
+  }
+  .doctor-workspace .dialog-actions .button {
+    flex: 1;
+  }
+  .doctor-workspace .detail-grid {
+    grid-template-columns: 1fr;
+  }
+  .doctor-profile-link strong {
+    font-size: 0.875rem;
+  }
+  .settings-row .doctor-profile-link {
+    flex: 1 1 100%;
+  }
+}

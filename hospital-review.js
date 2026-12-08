@@ -534,7 +534,7 @@ window.createWorkspaceTools = function (ctx) {
       if (filters && !$("#extraAppointmentFilters"))
         filters.insertAdjacentHTML(
           "afterend",
-          `<details class="extra-filters" id="extraAppointmentFilters" ${S.department !== "all" || S.payFilter !== "all" || S.sort !== "time" ? "open" : ""}><summary>More filters & sorting${S.department !== "all" || S.payFilter !== "all" ? " · Active" : ""}</summary><div class="filters"><label class="field">Department<select id="departmentFilter"><option value="all">All departments</option>${[...new Set(S.data.providers.map((d) => d.department))].map((d) => `<option value="${esc(d)}" ${S.department === d ? "selected" : ""}>${esc(d)}</option>`).join("")}</select></label><label class="field">Payment status<select id="paymentFilter">${[
+          `<details class="extra-filters" id="extraAppointmentFilters" ${S.department !== "all" || S.payFilter !== "all" || S.sort !== "time" ? "open" : ""}><summary>More filters & sorting${S.department !== "all" || S.payFilter !== "all" ? " · Active" : ""}</summary><div class="filters"><label class="field">Department<select id="departmentFilter"><option value="all">All departments</option>${[...new Set(S.data.providers.map((d) => d.department).filter(Boolean))].map((d) => `<option value="${esc(d)}" ${S.department === d ? "selected" : ""}>${esc(d)}</option>`).join("")}</select></label><label class="field">Payment status<select id="paymentFilter">${[
             ["all", "All payments"],
             ["pending", "Pending"],
             ["failed", "Failed"],
@@ -569,10 +569,46 @@ window.createWorkspaceTools = function (ctx) {
       document.querySelectorAll("[data-session]").forEach((b) => {
         b.querySelector(".button-row").insertAdjacentHTML(
           "beforeend",
-          `<button class="button small" data-extra="session-details" data-id="${b.dataset.session}">View bookings</button><button class="text-button" data-support-ref="${b.dataset.session}">Report doctor unavailable</button>`,
+          `<button class="button small" data-extra="session-details" data-id="${b.dataset.session}">View bookings</button><button class="text-button" data-doctor-availability="${b.dataset.session}">Update availability</button>`,
         );
       });
     }
+    if (S.view === "schedules")
+      document.querySelectorAll("[data-session]").forEach((card) => {
+        const session = S.data.sessions.find(
+          (s) => s.id === card.dataset.session,
+        );
+        const historical = session.date < api.DAY || session.replacementId;
+        if (historical) {
+          card.querySelector("[data-doctor-availability]")?.remove();
+          const edit = card.querySelector("[data-edit-session]");
+          if (edit) edit.textContent = "Session history";
+        }
+        if (
+          historical ||
+          session.changeRequest?.status === "pending" ||
+          ["absent", "leave"].includes(session.availability?.kind)
+        ) {
+          card.querySelector("[data-toggle-session]")?.remove();
+          card.querySelector("[data-doctor-pause]")?.remove();
+        }
+        const tasks = S.data.appointments.filter(
+          (a) =>
+            a.availabilityTask &&
+            (a.availabilityTask.originSessionId === session.id ||
+              a.sessionId === session.id),
+        );
+        if (tasks.length)
+          card.insertAdjacentHTML(
+            "beforeend",
+            `<button class="button availability-followup" data-availability-followup="${session.id}">${tasks.some((a) => a.availabilityTask.state !== "resolved") ? `${tasks.filter((a) => a.availabilityTask.state !== "resolved").length} patients need follow-up` : "View completed follow-ups"}</button>`,
+          );
+        if (session.changeRequest)
+          card.insertAdjacentHTML(
+            "beforeend",
+            `<button class="button availability-followup" data-review-change="${session.id}">${session.changeRequest.status === "pending" ? "Review proposed changes" : "View change history"}</button>`,
+          );
+      });
     if (S.view === "settings" && manager() && S.settingsTab === "team")
       document
         .querySelectorAll(".settings-content>.settings-row")
@@ -590,11 +626,15 @@ window.createWorkspaceTools = function (ctx) {
           const d = S.data.providers[i];
           row.querySelector(".badge").outerHTML = badge(
             d.active ? "online" : "paused",
-            d.active ? "Affiliation active" : "Affiliation paused",
+            d.profileStatus === "draft"
+              ? "Draft profile"
+              : d.active
+                ? "Affiliation active"
+                : "Affiliation paused",
           );
           row.insertAdjacentHTML(
             "beforeend",
-            `<button class="button small" data-extra="affiliation" data-id="${d.id}">Manage affiliation</button><button class="button small" data-extra="doctor-fee" data-id="${d.id}">${d.fee === undefined ? "Set fee" : "Fee · " + money(d.fee)}</button>`,
+            `<button class="button small" data-extra="affiliation" data-id="${d.id}">Manage affiliation</button><button class="button small" data-extra="doctor-fee" data-id="${d.id}">${d.fee == null ? "Set fee" : "Fee · " + money(d.fee)}</button>`,
           );
         });
     if (S.view === "help")

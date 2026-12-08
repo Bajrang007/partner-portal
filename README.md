@@ -28,6 +28,16 @@ Implemented from `Project_Health_Payments_and_Settlements.docx` (6 December 2026
 
 Existing preview transfer amounts and references are preserved, not rewritten to fit the new fee model. Duplicate confirmations are idempotent in the local adapter. Paise integers are used for calculations. See `PAYMENTS-HANDOFF.md` for the future backend boundary.
 
+## Doctor profiles and schedules
+
+In **Settings & policies → Doctors**, administrators can add a draft or complete a profile with name, specialization, department, medical registration number and council, qualifications paired with colleges, and consultation fee. Optional JPG/PNG photos have a crop preview; initials appear when absent. Drafts cannot be booked, registration details are not automatically verified, and fee edits do not rewrite existing bookings. Languages and short introductions are intentionally excluded.
+
+In **Doctor schedules**, select the doctor's photo or name to see their profile. Reception can view details; administrators can edit them. Empty sessions support direct date/time edits. Booked date/time changes create a paused review request; each affected patient needs recorded agreement before application. Applying creates a replacement session, preserves the original schedule and booking/payment history, and resets arrival when the visit date changes. Completed visits stay unchanged. Replacement sessions remain paused until an administrator reopens them.
+
+**Update availability** supports a delay with known or unknown arrival time, absence for one session, leave across a date range, and available again. Absence/leave pauses new bookings without cancelling existing appointments. Follow-ups support contact notes, keeping the original appointment with agreement, alternative time/doctor offers, agreement before moving a booking, and cancellation/support drafts. Offers do not reserve capacity; acceptance checks capacity again. Returning availability does not automatically reopen bookings. Front desk can pause with a reason; administrator access is required to reopen or change the timetable.
+
+These actions are local previews. No patient messages are sent, credentials verified, cancellation executed or refund issued. Production needs authoritative availability/capacity checks, audit and consent records, notifications and rescheduling/payment policies in the shared backend.
+
 ## Files
 
 - **index.html** loads the standalone portal.
@@ -37,6 +47,7 @@ Existing preview transfer amounts and references are preserved, not rewritten to
 - **features/payments.js** and **features/payments.css** contain the settlement screens, QR preview, history and partial-payment flows.
 - **features/settlement-model.js** calculates local preview batches; production totals must come from the shared backend.
 - **vendor/qrcode-generator** contains the local QR encoder and its MIT license. No third-party QR service receives data.
+- **features/doctors.js** and **features/doctors.css** contain profile editing, photo previews, reviewed session changes and availability follow-up.
 - **features/reception.js** presents appointment search and the document work list.
 - **features/staff-access.js** handles hospital registration, staff sign-in, first-password changes, recovery preview, session transitions and screen locking.
 - **features/visit-attachment.js** previews, orders and rotates selected pages, using the bundled pdf-lib distribution when an edited document needs assembling. Its license is in **vendor/pdf-lib**.
@@ -48,8 +59,8 @@ Earlier prototype assets and historical screenshots are retained. Open **index.h
 
 Production sign-in, recovery, partnership approval, staff credential creation, hospital/branch isolation, audit, patient consent, patient-app delivery, online payments, settlement confirmation and sending support requests require the shared backend. Browser permissions and the sample password are for demonstration. Only use fictional records here. Marking a document expected puts it on the upload list. Saving a local copy is separate from delivering it to the patient. Changes to a doctor's consultation fee apply to future bookings.
 
-The sample has committed appointments. Rescheduling, cancellation, no-show, refunds and exact slot versus arrival window policies need agreement before implementation. Staff can open contextual support for affected bookings and doctor sessions.
+The sample has committed appointments. The local rescheduling preview preserves those records until staff record patient agreement. Production cancellation, no-show, refunds, fee differences when switching doctors, and exact slot versus arrival-window policies still need team agreement. Cancellation requests remain support drafts.
 
 ## Verification
 
-Run `node --test tests/service.test.cjs tests/settlements.test.cjs` for business rules and the document’s financial examples. Run `node tests/payments-browser.cjs` for payment workflows and responsive checks. Run `node tests/browser-review.cjs` for existing browser workflows and `node tests/account-navigation.cjs` for registration, staff accounts, document shortcuts and Back navigation with Playwright and Chrome available. Optional environment variables are PLAYWRIGHT_MODULE, BROWSER_EXECUTABLE and REVIEW_OUTPUT_DIR. Browser checks use a new isolated context.
+Run `node --test tests/service.test.cjs tests/settlements.test.cjs tests/doctors.test.cjs` for business rules and the document’s financial examples. Run `node tests/doctors-browser.cjs` for profile/photo, scheduling, availability and role checks. Run `node tests/payments-browser.cjs` for payment workflows and responsive checks. Run `node tests/browser-review.cjs` for existing browser workflows and `node tests/account-navigation.cjs` for registration, staff accounts, document shortcuts and Back navigation with Playwright and Chrome available. Optional environment variables are PLAYWRIGHT_MODULE, BROWSER_EXECUTABLE and REVIEW_OUTPUT_DIR. Browser checks use a new isolated context.

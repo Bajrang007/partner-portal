@@ -957,8 +957,8 @@
         if (!/^\d{4}-\d{2}-\d{2}$/.test(payload.date) || payload.date < DAY)
           throw Error("Choose the demo date or a future date.");
         if (
-          !/^\d{2}:\d{2}$/.test(payload.start) ||
-          !/^\d{2}:\d{2}$/.test(payload.end) ||
+          !/^([01]\d|2[0-3]):[0-5]\d$/.test(payload.start) ||
+          !/^([01]\d|2[0-3]):[0-5]\d$/.test(payload.end) ||
           payload.start >= payload.end
         )
           throw Error("End time must be after start time.");
@@ -968,6 +968,15 @@
         let s = data.sessions.find((s) => s.id === id);
         if (id && !s) throw Error("Session not found.");
         const count = id ? booked(data, id) : 0;
+        if (
+          s &&
+          (s.date < DAY ||
+            s.replacementId ||
+            s.changeRequest?.status === "pending")
+        )
+          throw Error(
+            "Historical, replaced or pending-review sessions cannot be edited here.",
+          );
         if (capacity < count)
           throw Error(
             "Capacity cannot be below " + count + " existing bookings.",
@@ -977,7 +986,7 @@
           ["date", "start", "end", "doctorId"].some((k) => payload[k] !== s[k])
         )
           throw Error(
-            "This session has bookings. Keep its doctor and times; contact support to coordinate a change.",
+            "This session has bookings. Use the proposed-change review to coordinate new dates or times.",
           );
         if (
           data.sessions.some(
@@ -1017,6 +1026,15 @@
               "Activate the hospital affiliation before reopening bookings.",
             );
         }
+        if (
+          !s.open &&
+          (s.changeRequest?.status === "pending" ||
+            s.replacementId ||
+            ["absent", "leave"].includes(s.availability?.kind))
+        )
+          throw Error(
+            "Resolve the schedule change or mark the doctor available before reopening.",
+          );
         s.open = !s.open;
         s.pauseReason = s.open ? "" : String(reason).trim();
         audit(
@@ -1139,21 +1157,599 @@
         return data.facility;
       });
     },
-    async addDoctor(payload) {
+    async saveDoctorProfile(payload, id = null) {
       manager();
       return transact((data) => {
-        const name = text(payload.name, "Doctor name", 100),
-          department = text(payload.department, "Department", 100);
+        const existing = id ? data.providers.find((p) => p.id === id) : null;
+        if (id && !existing) throw Error("Doctor profile not found.");
+        const draft = payload.draft === true;
+        if (draft && existing?.active)
+          throw Error(
+            "An active doctor profile cannot be changed into a draft.",
+          );
+        const fields = {
+          name: text(payload.name, "Doctor name", 100),
+          specialization: String(payload.specialization || "").trim(),
+          department: String(payload.department || "").trim(),
+          registrationNumber: String(payload.registrationNumber || "").trim(),
+          registrationCouncil: String(payload.registrationCouncil || "").trim(),
+          qualifications: (payload.qualifications || [])
+            .map((q) => ({
+              degree: String(q.degree || "").trim(),
+              college: String(q.college || "").trim(),
+            }))
+            .filter((q) => q.degree || q.college),
+          photo: payload.photo || "",
+          profileStatus: draft ? "draft" : "ready",
+          registrationVerified: false,
+        };
+        for (const key of [
+          "specialization",
+          "department",
+          "registrationNumber",
+          "registrationCouncil",
+        ]) {
+          if (!draft)
+            fields[key] = text(
+              fields[key],
+              key.replace(/([A-Z])/g, " $1"),
+              150,
+            );
+          if (fields[key].length > 150)
+            throw Error("Profile fields must be 150 characters or fewer.");
+        }
         if (
-          data.providers.some(
-            (p) => p.name.toLowerCase() === name.toLowerCase(),
+          fields.qualifications.length > 10 ||
+          fields.qualifications.some(
+            (q) => q.degree.length > 100 || q.college.length > 200,
           )
         )
-          throw Error("This doctor already exists.");
-        const p = { id: uid("doctor"), name, department, active: true };
-        data.providers.push(p);
-        audit(data, "Doctor profile added · " + name, p.id, "schedule");
-        return p;
+          throw Error(
+            "Use up to 10 qualifications with concise college names.",
+          );
+        if (
+          !draft &&
+          (!fields.qualifications.length ||
+            fields.qualifications.some((q) => !q.degree || !q.college))
+        )
+          throw Error(
+            "Add the qualification and college for each education entry.",
+          );
+        if (
+          fields.photo &&
+          (!/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/=]+$/.test(
+            fields.photo,
+          ) ||
+            fields.photo.length > 400000)
+        )
+          throw Error(
+            "Choose a valid profile photo under the preview size limit.",
+          );
+        const fee =
+          payload.fee === "" || payload.fee == null
+            ? null
+            : Number(payload.fee);
+        if (
+          (!draft && fee === null) ||
+          (fee !== null && (!Number.isSafeInteger(fee) || fee < 0))
+        )
+          throw Error("Enter a whole consultation fee in rupees.");
+        if (
+          fields.registrationNumber &&
+          fields.registrationCouncil &&
+          data.providers.some(
+            (p) =>
+              p.id !== id &&
+              p.registrationNumber?.toLowerCase() ===
+                fields.registrationNumber.toLowerCase() &&
+              p.registrationCouncil?.toLowerCase() ===
+                fields.registrationCouncil.toLowerCase(),
+          )
+        )
+          throw Error(
+            "A doctor with this registration number and council already exists at this hospital.",
+          );
+        const wasDraft = existing?.profileStatus === "draft";
+        const doctor = existing || { id: uid("doctor"), active: !draft };
+        Object.assign(doctor, fields, { fee });
+        if (!existing) data.providers.push(doctor);
+        else if (wasDraft && !draft) doctor.active = true;
+        audit(
+          data,
+          (draft ? "Doctor draft saved · " : "Doctor profile saved · ") +
+            doctor.name,
+          doctor.id,
+          "schedule",
+        );
+        return doctor;
+      });
+    },
+    async proposeSessionChange(id, payload) {
+      manager();
+      return transact((data) => {
+        const s = data.sessions.find((s) => s.id === id);
+        if (!s) throw Error("Session not found.");
+        if (s.replacementId)
+          throw Error(
+            "This session was replaced. Edit its replacement session.",
+          );
+        if (s.changeRequest?.status === "pending")
+          throw Error("Review or withdraw the existing change request first.");
+        if (s.date < DAY)
+          throw Error("Historical sessions cannot be rescheduled.");
+        const affected = data.appointments.filter(
+          (a) =>
+            a.sessionId === id &&
+            !["completed", "cancelled", "no-show"].includes(a.visit),
+        );
+        if (!affected.length)
+          throw Error(
+            "There are no active appointments to reschedule. Completed visits stay unchanged.",
+          );
+        if (
+          !/^\d{4}-\d{2}-\d{2}$/.test(payload.date) ||
+          payload.date < DAY ||
+          !/^([01]\d|2[0-3]):[0-5]\d$/.test(payload.start) ||
+          !/^([01]\d|2[0-3]):[0-5]\d$/.test(payload.end) ||
+          payload.start >= payload.end
+        )
+          throw Error("Choose a valid date and start/end time.");
+        const capacity = Number(payload.capacity);
+        if (
+          !Number.isInteger(capacity) ||
+          capacity < affected.length ||
+          capacity > 200
+        )
+          throw Error(
+            "Capacity must cover the affected appointments and be no greater than 200.",
+          );
+        if (
+          data.sessions.some(
+            (x) =>
+              x.id !== id &&
+              x.doctorId === s.doctorId &&
+              x.date === payload.date &&
+              payload.start < x.end &&
+              payload.end > x.start,
+          )
+        )
+          throw Error("The proposed time overlaps another session.");
+        if (
+          payload.date === s.date &&
+          payload.start === s.start &&
+          payload.end === s.end
+        )
+          throw Error(
+            "Change the date or time, or save only the capacity in Edit session.",
+          );
+        s.changeRequest = {
+          id: uid("change"),
+          status: "pending",
+          at: now(),
+          reason: text(payload.reason, "Reason", 600),
+          previousOpen: s.open,
+          proposed: {
+            date: payload.date,
+            start: payload.start,
+            end: payload.end,
+            capacity,
+            doctorId: s.doctorId,
+          },
+          patients: affected.map((a) => ({
+            appointmentId: a.id,
+            state: "pending",
+            time: payload.start,
+            notes: [],
+          })),
+        };
+        s.open = false;
+        s.pauseReason = "Schedule change under review";
+        audit(data, "Session change proposed; bookings paused", id, "schedule");
+        return s;
+      });
+    },
+    async reviewSessionPatient(id, appointmentId, state, time, note) {
+      manager();
+      return transact((data) => {
+        const s = data.sessions.find((s) => s.id === id),
+          r = s?.changeRequest,
+          p = r?.patients.find((p) => p.appointmentId === appointmentId);
+        if (!p || r.status !== "pending")
+          throw Error("This change request is no longer pending.");
+        if (
+          ![
+            "contacted",
+            "accepted",
+            "declined",
+            "cancellation-requested",
+          ].includes(state)
+        )
+          throw Error("Choose a valid patient response.");
+        const a = appointment(data, appointmentId);
+        if (a.sessionId !== id || a.visit === "completed")
+          throw Error(
+            "This visit has changed. Withdraw and review a new request.",
+          );
+        if (
+          state === "accepted" &&
+          (!/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+            time < r.proposed.start ||
+            time >= r.proposed.end)
+        )
+          throw Error(
+            "Choose an appointment time within the proposed session.",
+          );
+        p.state = state;
+        p.time = time;
+        p.notes.push({
+          at: now(),
+          actor: actor(),
+          text: text(note, "Contact / agreement note", 600),
+          state,
+        });
+        history(a, "Schedule change response: " + state + " · " + note);
+        audit(
+          data,
+          "Patient response recorded for session change",
+          id,
+          "schedule",
+        );
+        return s;
+      });
+    },
+    async finishSessionChange(id, apply) {
+      manager();
+      return transact((data) => {
+        const s = data.sessions.find((s) => s.id === id),
+          r = s?.changeRequest;
+        if (!r || r.status !== "pending")
+          throw Error("No pending change request.");
+        if (!apply) {
+          r.status = "withdrawn";
+          r.finishedAt = now();
+          s.pauseReason = "Change withdrawn; review before reopening";
+          audit(
+            data,
+            "Session change withdrawn; bookings remain paused",
+            id,
+            "schedule",
+          );
+          return s;
+        }
+        if (r.patients.some((p) => p.state !== "accepted"))
+          throw Error(
+            "Record patient agreement for every affected appointment before applying this change.",
+          );
+        const current = data.appointments.filter(
+          (a) =>
+            a.sessionId === id &&
+            !["completed", "cancelled", "no-show"].includes(a.visit),
+        );
+        if (
+          current.length !== r.patients.length ||
+          current.some((a) => !r.patients.some((p) => p.appointmentId === a.id))
+        )
+          throw Error(
+            "The booking list changed. Withdraw this request and review again.",
+          );
+        if (!data.providers.find((d) => d.id === s.doctorId)?.active)
+          throw Error("This doctor affiliation is inactive.");
+        if (
+          data.sessions.some(
+            (x) =>
+              x.id !== id &&
+              x.doctorId === s.doctorId &&
+              x.date === r.proposed.date &&
+              r.proposed.start < x.end &&
+              r.proposed.end > x.start,
+          )
+        )
+          throw Error("Another session now overlaps the proposed time.");
+        const replacement = {
+          id: uid("session"),
+          ...r.proposed,
+          open: false,
+          replacesId: id,
+          pauseReason:
+            "Rescheduled visits; review availability before reopening",
+        };
+        data.sessions.push(replacement);
+        for (const p of r.patients) {
+          const a = appointment(data, p.appointmentId);
+          a.rescheduleHistory ||= [];
+          a.rescheduleHistory.push({
+            at: now(),
+            from: {
+              sessionId: a.sessionId,
+              date: a.date,
+              time: a.time,
+              doctorId: a.doctorId,
+              visit: a.visit,
+            },
+            to: {
+              sessionId: replacement.id,
+              date: replacement.date,
+              time: p.time,
+              doctorId: replacement.doctorId,
+            },
+            reason: r.reason,
+            agreement: p.notes.at(-1),
+          });
+          if (a.date !== replacement.date) a.visit = "not-arrived";
+          Object.assign(a, {
+            sessionId: replacement.id,
+            date: replacement.date,
+            time: p.time,
+          });
+          history(
+            a,
+            "Rescheduled with recorded patient agreement · " +
+              replacement.date +
+              " " +
+              p.time,
+          );
+        }
+        r.status = "applied";
+        r.finishedAt = now();
+        s.replacementId = replacement.id;
+        s.open = false;
+        s.pauseReason = "Replaced after patient agreement";
+        audit(
+          data,
+          "Session change applied; original history retained",
+          id,
+          "schedule",
+        );
+        return replacement;
+      });
+    },
+    async updateDoctorAvailability(id, payload) {
+      requireTask("visit");
+      return transact((data) => {
+        const s = data.sessions.find((s) => s.id === id);
+        if (!s || s.date < DAY || s.replacementId)
+          throw Error("Choose a current or upcoming session.");
+        if (!["delay", "absent", "leave", "available"].includes(payload.kind))
+          throw Error("Choose an availability update.");
+        const reason = text(payload.reason, "Reason / update note", 600);
+        if (
+          payload.kind === "delay" &&
+          payload.eta &&
+          (!/^([01]\d|2[0-3]):[0-5]\d$/.test(payload.eta) ||
+            payload.eta < s.start ||
+            payload.eta >= s.end)
+        )
+          throw Error(
+            "Expected arrival must be within the session. Use unavailable if the doctor cannot attend.",
+          );
+        if (
+          payload.kind === "leave" &&
+          (!/^\d{4}-\d{2}-\d{2}$/.test(payload.from) ||
+            !/^\d{4}-\d{2}-\d{2}$/.test(payload.to) ||
+            payload.from < DAY ||
+            payload.from > payload.to ||
+            s.date < payload.from ||
+            s.date > payload.to)
+        )
+          throw Error(
+            "Choose a date range including this session, starting on or after the demo date.",
+          );
+        const affected =
+          payload.kind === "leave"
+            ? data.sessions.filter(
+                (x) =>
+                  x.doctorId === s.doctorId &&
+                  x.date >= payload.from &&
+                  x.date <= payload.to &&
+                  !x.replacementId,
+              )
+            : [s];
+        for (const session of affected) {
+          session.availabilityHistory ||= [];
+          session.availabilityHistory.push({
+            at: now(),
+            actor: actor(),
+            ...payload,
+            reason,
+          });
+          session.availability = {
+            kind: payload.kind,
+            eta: payload.eta || null,
+            reason,
+            at: now(),
+          };
+          if (payload.kind === "absent" || payload.kind === "leave") {
+            session.open = false;
+            session.pauseReason = "Doctor unavailable";
+          }
+          if (payload.kind !== "available")
+            for (const a of data.appointments.filter(
+              (a) =>
+                a.sessionId === session.id &&
+                !["completed", "cancelled", "no-show"].includes(a.visit),
+            )) {
+              if (a.availabilityTask?.state === "resolved") {
+                a.availabilityTasks ||= [];
+                a.availabilityTasks.push(a.availabilityTask);
+                a.availabilityTask = null;
+              }
+              a.availabilityTask ||= {
+                state: "needs-contact",
+                originSessionId: session.id,
+                notes: [],
+              };
+              a.availabilityTask.notes.push({
+                at: now(),
+                actor: actor(),
+                text: reason,
+              });
+              history(
+                a,
+                "Doctor availability: " + payload.kind + " · " + reason,
+              );
+            }
+          audit(
+            data,
+            "Doctor availability updated: " + payload.kind,
+            session.id,
+            "schedule",
+          );
+        }
+        return affected;
+      });
+    },
+    async updateAvailabilityPatient(id, payload) {
+      requireTask("visit");
+      return transact((data) => {
+        const a = appointment(data, id);
+        if (!a.availabilityTask)
+          throw Error("No availability follow-up for this appointment.");
+        const note = text(payload.note, "Follow-up note", 600),
+          task = a.availabilityTask;
+        if (payload.action === "contacted") {
+          task.state = "contacted";
+        } else if (payload.action === "keep-booking") {
+          const current = data.sessions.find((s) => s.id === a.sessionId);
+          if (!payload.agreed)
+            throw Error(
+              "Confirm the patient agreed to keep the original appointment.",
+            );
+          if (
+            !current ||
+            current.replacementId ||
+            current.changeRequest?.status === "pending" ||
+            ["absent", "leave"].includes(current.availability?.kind) ||
+            !data.providers.find((d) => d.id === a.doctorId)?.active
+          )
+            throw Error(
+              "Confirm the doctor is available and resolve pending schedule changes first.",
+            );
+          task.state = "resolved";
+          task.resolution =
+            "Original appointment retained with patient agreement";
+          delete task.offer;
+        } else if (payload.action === "cancel-request") {
+          task.state = "cancellation-requested";
+          data.support.push({
+            id: uid("HELP"),
+            createdBy: staffId,
+            category: "Appointment issue",
+            reference: a.reference,
+            phone: data.facility.phone,
+            description:
+              "Cancellation requested after doctor unavailability: " + note,
+            at: now(),
+            status: "Saved locally · not sent",
+          });
+        } else if (["offer-time", "offer-doctor"].includes(payload.action)) {
+          const target = data.sessions.find((s) => s.id === payload.sessionId);
+          if (
+            !target ||
+            !target.open ||
+            target.date < DAY ||
+            target.id === a.sessionId ||
+            ["absent", "leave"].includes(target.availability?.kind) ||
+            !data.providers.find((d) => d.id === target.doctorId)?.active ||
+            booked(data, target.id) >= target.capacity
+          )
+            throw Error("Choose another available session with a free place.");
+          if (
+            !/^([01]\d|2[0-3]):[0-5]\d$/.test(payload.time) ||
+            payload.time < target.start ||
+            payload.time >= target.end
+          )
+            throw Error("Choose a time within the alternative session.");
+          if (payload.action === "offer-time" && target.doctorId !== a.doctorId)
+            throw Error(
+              "Choose the same doctor or select Offer another doctor.",
+            );
+          if (
+            payload.action === "offer-doctor" &&
+            target.doctorId === a.doctorId
+          )
+            throw Error("Choose a different doctor.");
+          task.offer = { sessionId: target.id, time: payload.time, at: now() };
+          task.state = "offer-pending";
+        } else if (payload.action === "accept-offer") {
+          if (!payload.agreed || !task.offer || task.state !== "offer-pending")
+            throw Error("Record the patient’s agreement to an existing offer.");
+          const target = data.sessions.find(
+            (s) => s.id === task.offer.sessionId,
+          );
+          if (
+            !target ||
+            !target.open ||
+            booked(data, target.id) >= target.capacity ||
+            ["absent", "leave"].includes(target.availability?.kind) ||
+            !data.providers.find((d) => d.id === target.doctorId)?.active ||
+            task.offer.time < target.start ||
+            task.offer.time >= target.end
+          )
+            throw Error(
+              "The offered session is no longer available. Offer another time.",
+            );
+          if (
+            data.sessions.some(
+              (s) =>
+                s.changeRequest?.status === "pending" &&
+                s.changeRequest.patients.some((p) => p.appointmentId === id),
+            )
+          )
+            throw Error(
+              "An administrator must withdraw the pending session change before moving this booking separately.",
+            );
+          if (a.visit === "completed")
+            throw Error("Completed visits cannot be moved.");
+          a.rescheduleHistory ||= [];
+          a.rescheduleHistory.push({
+            at: now(),
+            from: {
+              sessionId: a.sessionId,
+              date: a.date,
+              time: a.time,
+              doctorId: a.doctorId,
+              visit: a.visit,
+            },
+            to: {
+              sessionId: target.id,
+              date: target.date,
+              time: task.offer.time,
+              doctorId: target.doctorId,
+            },
+            reason: note,
+          });
+          if (a.date !== target.date) a.visit = "not-arrived";
+          Object.assign(a, {
+            sessionId: target.id,
+            date: target.date,
+            time: task.offer.time,
+            doctorId: target.doctorId,
+          });
+          task.state = "resolved";
+        } else throw Error("Choose a follow-up action.");
+        task.notes.push({
+          at: now(),
+          actor: actor(),
+          text: note,
+          action: payload.action,
+        });
+        history(a, "Availability follow-up: " + payload.action + " · " + note);
+        return a;
+      });
+    },
+    async addDoctor(payload) {
+      return this.saveDoctorProfile(payload);
+    },
+    async pauseDoctorBookings(id, reason) {
+      requireTask("visit");
+      return transact((data) => {
+        const s = data.sessions.find((s) => s.id === id);
+        if (!s || s.replacementId || s.date < DAY)
+          throw Error("Choose a current session.");
+        s.open = false;
+        s.pauseReason = text(reason, "Reason", 600);
+        audit(data, "Reception paused new bookings", id, "schedule");
+        return s;
       });
     },
     async addTeam(payload) {
@@ -1297,6 +1893,10 @@
       return transact((data) => {
         const p = data.providers.find((p) => p.id === id);
         if (!p) throw Error("Doctor not found.");
+        if (active && p.profileStatus === "draft")
+          throw Error(
+            "Complete and save the doctor profile before activating it.",
+          );
         p.active = !!active;
         if (!active)
           data.sessions
